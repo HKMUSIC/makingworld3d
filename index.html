@@ -536,7 +536,7 @@ function updateUI(){
   setBtn(btnTV, TV.ready && Math.hypot(px - TV.x, pz - TV.z) < 3.2, TV.on ? 'TV Off' : 'TV On');
   const canSit = !!actions.sit && seat.state === 'none' && !jumping && pz < -0.95 && Math.hypot(px - SEAT.x, pz + 1.0) < 1.6;
   const canStand = seat.state === 'seated';
-  setBtn(btnSit, canSit || canStand, canStand ? 'Utho' : 'Baitho');
+  setBtn(btnSit, canSit || canStand, canStand ? 'Utho' : 'Sit');
   const jd = actions.jump && seat.state === 'none' ? 'flex' : 'none'; if (jumpBtn.style.display !== jd) jumpBtn.style.display = jd;
 }
 
