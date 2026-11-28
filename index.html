@@ -35,9 +35,11 @@ const PROPS = [
 ];
 
 /* ============ 2. SCENE ============ */
+// r128 mein hex rang ko sRGB se linear karna padta hai, warna rang fika/safed dikhta hai
+const C = h => new THREE.Color(h).convertSRGBToLinear();
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9fc4e8);
-scene.fog = new THREE.Fog(0x9fc4e8, 25, 60);
+scene.background = C(0x9fc4e8);
+scene.fog = new THREE.Fog(C(0x9fc4e8), 25, 60);
 const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 200);
 const renderer = new THREE.WebGLRenderer({ antialias:true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -57,8 +59,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 })();
 document.body.appendChild(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x7a7a88, 0.9));
-const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+scene.add(new THREE.HemisphereLight(0xffffff, C(0x7a7a88), 0.5));
+const sun = new THREE.DirectionalLight(0xffffff, 0.7);
 sun.position.set(8, 12, 6); sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left:-16, right:16, top:16, bottom:-16 });
@@ -67,7 +69,7 @@ scene.add(sun);
 /* ============ 3. ROOM (floor + deewarein) ============ */
 const colliders = [];   // har collider = {minx,maxx,minz,maxz}
 function addBox(w,h,d,x,y,z,color,solid){
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color}));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color: C(color)}));
   m.position.set(x,y,z); m.castShadow = m.receiveShadow = true; scene.add(m);
   if (solid) colliders.push({ minx:x-w/2, maxx:x+w/2, minz:z-d/2, maxz:z+d/2 });
   return m;
@@ -101,7 +103,7 @@ PROPS.forEach(p => {
   scene.add(group);
   const [w,h,d] = p.size;
   if (p.solid !== false) colliders.push({ minx:p.pos[0]-w/2, maxx:p.pos[0]+w/2, minz:p.pos[2]-d/2, maxz:p.pos[2]+d/2 });
-  const ph = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color:p.color}));
+  const ph = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color:C(p.color)}));
   ph.position.y = h/2; ph.castShadow = ph.receiveShadow = true; group.add(ph);   // placeholder
   loadGLB(p.file, g => {
     group.remove(ph);
@@ -115,9 +117,9 @@ player.position.set(0, 0, 4);
 let mixer = null, actions = {}, current = null;
 
 function makePlaceholder(){
-  const mat = new THREE.MeshStandardMaterial({ color:0xff7a59 });
+  const mat = new THREE.MeshStandardMaterial({ color:C(0xff7a59) });
   const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,1.1,16), mat); body.position.y = 0.65;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), new THREE.MeshStandardMaterial({color:0xffd7b5})); head.position.y = 1.5;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), new THREE.MeshStandardMaterial({color:C(0xffd7b5)})); head.position.y = 1.5;
   const nose = new THREE.Mesh(new THREE.BoxGeometry(0.1,0.1,0.2), mat); nose.position.set(0,1.5,0.3);   // aage ki taraf
   [body,head,nose].forEach(m => { m.castShadow = true; player.add(m); });
 }
