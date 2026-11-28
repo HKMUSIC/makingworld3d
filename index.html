@@ -66,6 +66,8 @@ renderer.toneMappingExposure = HDRI.exposure;
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromEquirectangular(t).texture;     // fallback
 })();
+document.body.appendChild(renderer.domElement);          // <- canvas page par lagana (ye line zaroori hai)
+renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); hdriState = 'GPU CRASH (context lost)'; setStatus(); });
 // asli HDRI load karo; mil gaya to fallback ki jagah yahi lagega
 let hdriState = 'loading';
 if (!HDRI.enabled) { hdriState = 'band (?nohdri)'; }
@@ -79,7 +81,7 @@ else if (THREE.RGBELoader) {
     if (HDRI.background) { scene.background = envTex; scene.fog = null; }   // studio bhi dikhe (halka tareeka)
     if (HDRI.hideWalls) wallMeshes.forEach(w => w.visible = false);       // collider rehta hai
     hdriState = 'OK'; setStatus();
-  }, undefined, () => { hdriState = 'FAIL (file nahi mili)'; setStatus(); });
+  }, undefined, err => { hdriState = 'FAIL: ' + ((err && (err.message || err.type)) || 'unknown'); setStatus(); });
 } else { hdriState = 'FAIL (RGBELoader nahi chala)'; }
 
 scene.add(new THREE.HemisphereLight(0xffffff, C(0x7a7a88), 0.15));
