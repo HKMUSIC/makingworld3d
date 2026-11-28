@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>3droom v2</title>
+<style>
+  html, body { margin:0; height:100%; overflow:hidden; background:#1b1a22; touch-action:none; user-select:none; -webkit-user-select:none; font-family:system-ui,sans-serif; }
+  canvas { display:block; }
+  #hud { position:fixed; top:env(safe-area-inset-top,0); left:0; right:0; padding:10px 14px; color:#fff; font-size:13px; pointer-events:none; text-shadow:0 1px 3px #000; }
+  #joy { position:fixed; left:24px; bottom:calc(24px + env(safe-area-inset-bottom,0)); width:120px; height:120px; border-radius:50%; background:rgba(255,255,255,.12); border:2px solid rgba(255,255,255,.3); }
+  #knob { position:absolute; left:40px; top:40px; width:40px; height:40px; border-radius:50%; background:rgba(255,255,255,.55); }
+</style>
+</head>
+<body>
+<div id="hud">3droom v2 &mdash; <span id="status">loading...</span></div>
+<div id="joy"><div id="knob"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+/* ============ 1. SETTINGS: yahan se sab control hota hai ============ */
+const ROOM = { w: 20, d: 16, h: 4 };            // room ka size (meter)
+
+// Character ka GLB. Abhi null = placeholder. Meshy se banao, phir 'models/character.glb' likho.
+const PLAYER_MODEL = null;                       // example: 'models/character.glb'
+
+// Room ki cheezein. Har cheez ka GLB file ka path likho; file na mile to colored box dikhega.
+// size = [width, height, depth] meter mein. GLB khud is size mein fit ho jayega.
+const PROPS = [
+  { name:'sofa',  file:'models/sofa.glb',  pos:[-6,0,-5], rotY:0,           size:[2.4,0.9,1.0], color:0x8a6f9e },
+  { name:'table', file:'models/table.glb', pos:[-6,0,-2], rotY:0,           size:[1.6,0.5,1.0], color:0xb08a5a },
+  { name:'tv',    file:'models/tv.glb',    pos:[0,0,-7.4], rotY:0,          size:[2.2,1.4,0.3], color:0x222228 },
+  { name:'plant', file:'models/plant.glb', pos:[7,0,-6],  rotY:0,           size:[0.8,1.4,0.8], color:0x4f8f5a },
+];
+
+/* ============ 2. SCENE ============ */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fc4e8);
+scene.fog = new THREE.Fog(0x9fc4e8, 25, 60);
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 200);
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x7a7a88, 0.9));
+const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+sun.position.set(8, 12, 6); sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left:-16, right:16, top:16, bottom:-16 });
+scene.add(sun);
+
+/* ============ 3. ROOM (floor + deewarein) ============ */
+const colliders = [];   // har collider = {minx,maxx,minz,maxz}
+function addBox(w,h,d,x,y,z,color,solid){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color}));
+  m.position.set(x,y,z); m.castShadow = m.receiveShadow = true; scene.add(m);
+  if (solid) colliders.push({ minx:x-w/2, maxx:x+w/2, minz:z-d/2, maxz:z+d/2 });
+  return m;
+}
+addBox(ROOM.w, 0.2, ROOM.d, 0, -0.1, 0, 0xcdbfa6, false);                                   // floor
+const T = 0.3, wc = 0xe9e4da;
+addBox(ROOM.w, ROOM.h, T, 0, ROOM.h/2, -ROOM.d/2, wc, true);                                 // back
+addBox(ROOM.w, ROOM.h, T, 0, ROOM.h/2,  ROOM.d/2, wc, true);                                 // front
+addBox(T, ROOM.h, ROOM.d, -ROOM.w/2, ROOM.h/2, 0, wc, true);                                 // left
+addBox(T, ROOM.h, ROOM.d,  ROOM.w/2, ROOM.h/2, 0, wc, true);                                 // right
+
+/* ============ 4. GLB LOADER (fallback ke saath) ============ */
+// GLB ko ek target height mein fit karta hai aur pair zameen par rakhta hai.
+function fitModel(obj, targetH){
+  const b = new THREE.Box3().setFromObject(obj);
+  const h = b.max.y - b.min.y || 1;
+  obj.scale.multiplyScalar(targetH / h);
+  const b2 = new THREE.Box3().setFromObject(obj);
+  obj.position.y -= b2.min.y;                    // pair y=0 par
+  obj.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+}
+function loadGLB(url, ok, fail){
+  if (!THREE.GLTFLoader) return fail();
+  new THREE.GLTFLoader().load(url, g => ok(g), undefined, fail);
+}
+
+let glbCount = 0;
+PROPS.forEach(p => {
+  const group = new THREE.Group();
+  group.position.set(p.pos[0], p.pos[1], p.pos[2]); group.rotation.y = p.rotY;
+  scene.add(group);
+  const [w,h,d] = p.size;
+  colliders.push({ minx:p.pos[0]-w/2, maxx:p.pos[0]+w/2, minz:p.pos[2]-d/2, maxz:p.pos[2]+d/2 });
+  const ph = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color:p.color}));
+  ph.position.y = h/2; ph.castShadow = ph.receiveShadow = true; group.add(ph);   // placeholder
+  loadGLB(p.file, g => {
+    group.remove(ph);
+    const m = g.scene; fitModel(m, h); group.add(m); glbCount++; setStatus();
+  }, () => {});
+});
+
+/* ============ 5. PLAYER ============ */
+const player = new THREE.Group(); scene.add(player);
+player.position.set(0, 0, 4);
+let mixer = null, actions = {}, current = null;
+
+function makePlaceholder(){
+  const mat = new THREE.MeshStandardMaterial({ color:0xff7a59 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,1.1,16), mat); body.position.y = 0.65;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), new THREE.MeshStandardMaterial({color:0xffd7b5})); head.position.y = 1.5;
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.1,0.1,0.2), mat); nose.position.set(0,1.5,0.3);   // aage ki taraf
+  [body,head,nose].forEach(m => { m.castShadow = true; player.add(m); });
+}
+function play(name){
+  if (!mixer || current === name || !actions[name]) return;
+  if (current && actions[current]) actions[current].fadeOut(0.2);
+  actions[name].reset().fadeIn(0.2).play(); current = name;
+}
+if (PLAYER_MODEL) {
+  loadGLB(PLAYER_MODEL, g => {
+    const m = g.scene; fitModel(m, 1.7); player.add(m);
+    if (g.animations.length) {
+      mixer = new THREE.AnimationMixer(m);
+      g.animations.forEach(c => {
+        const n = c.name.toLowerCase();
+        if (n.includes('idle')) actions.idle = mixer.clipAction(c);
+        if (n.includes('walk') || n.includes('run')) actions.walk = mixer.clipAction(c);
+      });
+      play('idle');
+    }
+    setStatus();
+  }, makePlaceholder);
+} else makePlaceholder();
+
+/* ============ 6. CONTROLS (joystick + keyboard + camera drag) ============ */
+const move = { x:0, z:0 };
+const keys = {};
+addEventListener('keydown', e => keys[e.code] = true);
+addEventListener('keyup',   e => keys[e.code] = false);
+
+const joy = document.getElementById('joy'), knob = document.getElementById('knob');
+let joyId = null, camId = null, lastX = 0, lastY = 0;
+let yaw = 0, pitch = 0.45;
+function joyMove(t){
+  const r = joy.getBoundingClientRect();
+  let dx = t.clientX - (r.left + r.width/2), dy = t.clientY - (r.top + r.height/2);
+  const max = 40, len = Math.hypot(dx, dy);
+  if (len > max) { dx *= max/len; dy *= max/len; }
+  knob.style.transform = `translate(${dx}px,${dy}px)`;
+  move.x = dx/max; move.z = dy/max;
+}
+function joyReset(){ knob.style.transform = ''; move.x = move.z = 0; joyId = null; }
+addEventListener('touchstart', e => {
+  for (const t of e.changedTouches) {
+    const r = joy.getBoundingClientRect();
+    const onJoy = t.clientX < r.right + 30 && t.clientY > r.top - 30 && t.clientX > r.left - 30;
+    if (onJoy && joyId === null) { joyId = t.identifier; joyMove(t); }
+    else if (camId === null) { camId = t.identifier; lastX = t.clientX; lastY = t.clientY; }
+  }
+}, { passive:false });
+addEventListener('touchmove', e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) {
+    if (t.identifier === joyId) joyMove(t);
+    else if (t.identifier === camId) {
+      yaw   -= (t.clientX - lastX) * 0.006;
+      pitch  = Math.min(1.2, Math.max(0.1, pitch + (t.clientY - lastY) * 0.004));
+      lastX = t.clientX; lastY = t.clientY;
+    }
+  }
+}, { passive:false });
+addEventListener('touchend', e => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === joyId) joyReset();
+    if (t.identifier === camId) camId = null;
+  }
+});
+let mouseDown = false;
+addEventListener('mousedown', () => mouseDown = true);
+addEventListener('mouseup',   () => mouseDown = false);
+addEventListener('mousemove', e => { if (mouseDown) { yaw -= e.movementX*0.005; pitch = Math.min(1.2, Math.max(0.1, pitch + e.movementY*0.004)); } });
+
+/* ============ 7. GAME LOOP ============ */
+const R = 0.4, SPEED = 4.2;
+const clock = new THREE.Clock();
+function collide(pos){
+  for (const c of colliders) {
+    const cx = Math.max(c.minx, Math.min(pos.x, c.maxx));
+    const cz = Math.max(c.minz, Math.min(pos.z, c.maxz));
+    const dx = pos.x - cx, dz = pos.z - cz, dist = Math.hypot(dx, dz);
+    if (dist < R) {
+      if (dist > 0.0001) { pos.x += dx/dist*(R-dist); pos.z += dz/dist*(R-dist); }
+      else pos.x += R;
+    }
+  }
+}
+function tick(){
+  const dt = Math.min(clock.getDelta(), 0.05);
+  let ix = move.x, iz = move.z;                                  // input: x = right, z = back
+  if (keys.KeyA || keys.ArrowLeft)  ix -= 1;
+  if (keys.KeyD || keys.ArrowRight) ix += 1;
+  if (keys.KeyW || keys.ArrowUp)    iz -= 1;
+  if (keys.KeyS || keys.ArrowDown)  iz += 1;
+  const len = Math.hypot(ix, iz);
+  if (len > 0.08) {
+    if (len > 1) { ix /= len; iz /= len; }
+    const sin = Math.sin(yaw), cos = Math.cos(yaw);              // camera ke hisaab se direction
+    const wx = ix*cos + iz*sin, wz = -ix*sin + iz*cos;
+    player.position.x += wx * SPEED * dt;
+    player.position.z += wz * SPEED * dt;
+    collide(player.position);
+    const target = Math.atan2(wx, wz);                           // character us taraf ghoome
+    let diff = target - player.rotation.y;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    player.rotation.y += diff * Math.min(1, dt*12);
+    play('walk');
+  } else play('idle');
+  if (mixer) mixer.update(dt);
+
+  // third-person camera
+  const dist = 5.5, tx = player.position.x, ty = 1.3, tz = player.position.z;
+  let cx = tx + Math.sin(yaw)*Math.cos(pitch)*dist;
+  let cz = tz + Math.cos(yaw)*Math.cos(pitch)*dist;
+  cx = Math.max(-ROOM.w/2+0.6, Math.min(ROOM.w/2-0.6, cx));     // camera room ke andar rahe
+  cz = Math.max(-ROOM.d/2+0.6, Math.min(ROOM.d/2-0.6, cz));
+  camera.position.set(cx, ty + Math.sin(pitch)*dist, cz);
+  camera.lookAt(tx, ty, tz);
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+function setStatus(){
+  document.getElementById('status').textContent =
+    `joystick = chalo, baaki screen drag = camera | GLB loaded: ${glbCount}/${PROPS.length}`;
+}
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+setStatus(); tick();
+</script>
+</body>
+</html>
