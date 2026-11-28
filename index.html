@@ -28,10 +28,10 @@ const PLAYER_MODEL = null;                       // example: 'models/character.g
 // Room ki cheezein. Har cheez ka GLB file ka path likho; file na mile to colored box dikhega.
 // size = [width, height, depth] meter mein. GLB khud is size mein fit ho jayega.
 const PROPS = [
-  { name:'sofa',  file:'models/sofa.glb',  pos:[-6,0,-5], rotY:0,           size:[2.4,0.9,1.0], color:0x8a6f9e },
-  { name:'table', file:'models/table.glb', pos:[-6,0,-2], rotY:0,           size:[1.6,0.5,1.0], color:0xb08a5a },
-  { name:'tv',    file:'models/tv.glb',    pos:[0,0,-7.4], rotY:0,          size:[2.2,1.4,0.3], color:0x222228 },
-  { name:'plant', file:'models/plant.glb', pos:[7,0,-6],  rotY:0,           size:[0.8,1.4,0.8], color:0x4f8f5a },
+  // pos = [x, y, z]  |  rotY = ghumaav (radian, 3.14 = ulta)  |  size = [w, h, d] meter  |  solid:false = takrana nahi
+  { name:'desk', file:'models/desk/metal_office_desk_1k.gltf',   pos:[0,0,-7.3],   rotY:0,       size:[2.0,0.79,0.95], color:0x777b80 },
+  { name:'tv',   file:'models/tv_01/Television_01_1k.gltf',      pos:[0,0.79,-7.4], rotY:0,      size:[0.6,0.46,0.47],  color:0x222228, solid:false },
+  { name:'sofa', file:'models/sofa_02/sofa_02_1k.gltf',          pos:[0,0,-3],    rotY:Math.PI, size:[1.81,0.71,0.82], color:0x8a6f9e },
 ];
 
 /* ============ 2. SCENE ============ */
@@ -43,6 +43,18 @@ const renderer = new THREE.WebGLRenderer({ antialias:true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
+renderer.outputEncoding = THREE.sRGBEncoding;           // asli rang dikhane ke liye
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+// chhota sa nakli "aasmaan" jo metal/chamak par reflection deta hai (realistic look)
+(function(){
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const x = c.getContext('2d'), g = x.createLinearGradient(0,0,0,128);
+  g.addColorStop(0,'#ffffff'); g.addColorStop(0.5,'#d5dbe5'); g.addColorStop(1,'#7a7a82');
+  x.fillStyle = g; x.fillRect(0,0,256,128);
+  const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.encoding = THREE.sRGBEncoding;
+  const pm = new THREE.PMREMGenerator(renderer);
+  scene.environment = pm.fromEquirectangular(t).texture;
+})();
 document.body.appendChild(renderer.domElement);
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x7a7a88, 0.9));
@@ -88,7 +100,7 @@ PROPS.forEach(p => {
   group.position.set(p.pos[0], p.pos[1], p.pos[2]); group.rotation.y = p.rotY;
   scene.add(group);
   const [w,h,d] = p.size;
-  colliders.push({ minx:p.pos[0]-w/2, maxx:p.pos[0]+w/2, minz:p.pos[2]-d/2, maxz:p.pos[2]+d/2 });
+  if (p.solid !== false) colliders.push({ minx:p.pos[0]-w/2, maxx:p.pos[0]+w/2, minz:p.pos[2]-d/2, maxz:p.pos[2]+d/2 });
   const ph = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color:p.color}));
   ph.position.y = h/2; ph.castShadow = ph.receiveShadow = true; group.add(ph);   // placeholder
   loadGLB(p.file, g => {
