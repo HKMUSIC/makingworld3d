@@ -3,6 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<script>
+/* AUTO-UPDATE: page khulte hi server se taaza index.html check karta hai (cache ignore karke).
+   Agar aapne GitHub par file badli hai to page apne aap reload hokar naya version dikhata hai.
+   Page khula rahe to bhi har 20 second mein check hota hai. Is block ko mat hatana. */
+(function(){
+  const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+  const KEY = 'index_build';
+  let running = null;
+  function reloadFresh(h){
+    try { localStorage.setItem(KEY, h); } catch(e){}
+    const q = new URLSearchParams(location.search); q.set('v', h);       // naya URL = cache bypass (?nobg wagairah bache rehte hain)
+    location.replace(location.pathname + '?' + q.toString());
+  }
+  async function check(){
+    try {
+      const r = await fetch(location.pathname + '?_=' + Date.now(), { cache:'no-store' });
+      if (!r.ok) return;
+      const h = hash(await r.text());
+      if (running === null) {
+        running = h; window.__BUILD = h;
+        let saved = null; try { saved = localStorage.getItem(KEY); } catch(e){}
+        if (saved && saved !== h) return reloadFresh(h);                  // pehle purana tha, ab naya mila
+        try { localStorage.setItem(KEY, h); } catch(e){}
+      } else if (h !== running) reloadFresh(h);                           // page khula tha aur file badal gayi
+    } catch(e){}
+  }
+  check(); setInterval(check, 20000);
+})();
+</script>
 <title>3droom v4 clock</title>
 <style>
   html, body { margin:0; height:100%; overflow:hidden; background:#1b1a22; touch-action:none; user-select:none; -webkit-user-select:none; font-family:system-ui,sans-serif; }
@@ -422,7 +454,7 @@ function tick(){
 }
 function setStatus(){
   document.getElementById('status').textContent =
-    `joystick = chalo, baaki screen drag = camera | GLB: ${glbCount}/${PROPS.length} | HDRI: ${hdriState}`;
+    `joystick = chalo, baaki screen drag = camera | GLB: ${glbCount}/${PROPS.length} | HDRI: ${hdriState} | build: ${window.__BUILD || '...'}`;
 }
 addEventListener('resize', () => {
   camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
