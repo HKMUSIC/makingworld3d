@@ -39,7 +39,7 @@
 <style>
   html, body { margin:0; height:100%; overflow:hidden; background:#1b1a22; touch-action:none; user-select:none; -webkit-user-select:none; font-family:system-ui,sans-serif; }
   canvas { display:block; }
-  #hud { position:fixed; top:env(safe-area-inset-top,0); left:0; right:0; padding:10px 14px; color:#fff; font-size:13px; pointer-events:none; text-shadow:0 1px 3px #000; }
+  #hud { display:none; position:fixed; top:env(safe-area-inset-top,0); left:0; right:0; padding:10px 14px; color:#fff; font-size:13px; pointer-events:none; text-shadow:0 1px 3px #000; }
   #joy { position:fixed; left:24px; bottom:calc(24px + env(safe-area-inset-bottom,0)); width:120px; height:120px; border-radius:50%; background:rgba(255,255,255,.12); border:2px solid rgba(255,255,255,.3); }
   #knob { position:absolute; left:40px; top:40px; width:40px; height:40px; border-radius:50%; background:rgba(255,255,255,.55); }
 </style>
@@ -519,6 +519,7 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
+if (Q.has('debug')) document.getElementById('hud').style.display = 'block';   // status line wapas chahiye to URL ke aage ?debug lagao
 setStatus(); tick();
 </script>
 </body>
