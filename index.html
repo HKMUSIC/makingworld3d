@@ -21,14 +21,14 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/RGBELoader.js"></script>
 <script>
 /* ============ 1. SETTINGS: yahan se sab control hota hai ============ */
-const ROOM = { w: 20, d: 16, h: 4 };            // room ka size (meter)
+const ROOM = { w: 10, d: 8, h: 3.2 };           // room ka size (meter): chaudai, lambai, unchai
 
 // HDRI (lighting + reflection). File na mile to neeche wala nakli aasmaan use hoga.
 const Q = new URLSearchParams(location.search);   // test: ?nohdri (HDRI band)  ya  ?nobg (studio background band)
 const HDRI = { file: 'hdri/brown_photostudio_02_1k.hdr', exposure: 1.0,
                enabled: !Q.has('nohdri'),      // lighting + reflection
                background: !Q.has('nobg'),     // studio aas-paas dikhe
-               hideWalls: !Q.has('nobg') };    // studio dikhane ke liye deewarein chhupti hain (takrana chalu)
+               hideWalls: Q.has('open') };     // ?open = deewarein chhupao (test)
 
 // Character ka GLB. Abhi null = placeholder. Meshy se banao, phir 'models/character.glb' likho.
 const PLAYER_MODEL = null;                       // example: 'models/character.glb'
@@ -37,9 +37,9 @@ const PLAYER_MODEL = null;                       // example: 'models/character.g
 // size = [width, height, depth] meter mein. GLB khud is size mein fit ho jayega.
 const PROPS = [
   // pos = [x, y, z]  |  rotY = ghumaav (radian, 3.14 = ulta)  |  size = [w, h, d] meter  |  solid:false = takrana nahi
-  { name:'desk', file:'models/desk/metal_office_desk_1k.gltf',   pos:[0,0,-7.3],   rotY:0,       size:[2.0,0.79,0.95], color:0x777b80 },
-  { name:'tv',   file:'models/tv_01/Television_01_1k.gltf',      pos:[0,0.79,-7.4], rotY:0,      size:[0.6,0.46,0.47],  color:0x222228, solid:false },
-  { name:'sofa', file:'models/sofa_02/sofa_02_1k.gltf',          pos:[0,0,-3],    rotY:Math.PI, size:[1.81,0.71,0.82], color:0x8a6f9e },
+  { name:'desk', file:'models/desk/metal_office_desk_1k.gltf',   pos:[0,0,-3.45],   rotY:0,       size:[2.0,0.79,0.95], color:0x777b80 },
+  { name:'tv',   file:'models/tv_01/Television_01_1k.gltf',      pos:[0,0.79,-3.5], rotY:0,      size:[0.6,0.46,0.47],  color:0x222228, solid:false },
+  { name:'sofa', file:'models/sofa_02/sofa_02_1k.gltf',          pos:[0,0,-0.6],    rotY:Math.PI, size:[1.81,0.71,0.82], color:0x8a6f9e },
 ];
 
 /* ============ 2. SCENE ============ */
@@ -84,29 +84,159 @@ else if (THREE.RGBELoader) {
   }, undefined, err => { hdriState = 'FAIL: ' + ((err && (err.message || err.type)) || 'unknown'); setStatus(); });
 } else { hdriState = 'FAIL (RGBELoader nahi chala)'; }
 
-scene.add(new THREE.HemisphereLight(0xffffff, C(0x7a7a88), 0.15));
+scene.add(new THREE.HemisphereLight(0xffffff, C(0x7a7a88), 0.3));
 const sun = new THREE.DirectionalLight(0xffffff, 0.45);
-sun.position.set(8, 12, 6); sun.castShadow = true;
+sun.position.set(6, 10, 5); sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, { left:-16, right:16, top:16, bottom:-16 });
+Object.assign(sun.shadow.camera, { left:-8, right:8, top:8, bottom:-8 });
 scene.add(sun);
 
-/* ============ 3. ROOM (floor + deewarein) ============ */
-const colliders = [];
-const wallMeshes = [];   // har collider = {minx,maxx,minz,maxz}
-function addBox(w,h,d,x,y,z,color,solid){
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color: C(color)}));
-  m.position.set(x,y,z); m.castShadow = m.receiveShadow = true; scene.add(m);
+/* ============ 3. ROOM (floor, deewarein, window, door, ceiling, lights) ============ */
+const colliders = [];     // har collider = {minx,maxx,minz,maxz}
+const wallMeshes = [];
+const MAXANI = renderer.capabilities.getMaxAnisotropy();
+
+// ---- texture banane wale (canvas se, koi extra file nahi chahiye) ----
+function canvasTex(w, h, draw, srgb = true){
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, MAXANI);
+  if (srgb) t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+const rnd = (a,b) => a + Math.random()*(b-a);
+// safed eent (brick) ki deewar: tile = 1.2m x 0.6m
+const BRICK = canvasTex(512, 256, (x,w,h) => {
+  x.fillStyle = '#b9b4a8'; x.fillRect(0,0,w,h);                       // grout
+  const bw = 128, bh = 64;
+  for (let r=0; r<4; r++) for (let i=-1; i<5; i++) {
+    const ox = (r%2) * bw/2, v = Math.floor(rnd(228,246));
+    x.fillStyle = `rgb(${v},${v-3},${v-9})`;
+    x.fillRect(i*bw + ox + 2, r*bh + 2, bw-4, bh-4);
+  }
+  const im = x.getImageData(0,0,w,h);
+  for (let k=0; k<im.data.length; k+=4){ const n = rnd(-6,6); im.data[k]+=n; im.data[k+1]+=n; im.data[k+2]+=n; }
+  x.putImageData(im,0,0);
+});
+// lakdi ka floor: tile = 1.5m x 1.5m
+const WOOD = canvasTex(512, 512, (x,w,h) => {
+  const ph = 64;
+  for (let r=0; r<h/ph; r++) {
+    let px = -rnd(0,200);
+    while (px < w) {
+      const len = rnd(180,360), l = rnd(52,64);
+      x.fillStyle = `hsl(${rnd(26,32)},${rnd(38,48)}%,${l}%)`;
+      x.fillRect(px+1, r*ph+1, len-2, ph-2);
+      for (let g=0; g<6; g++){ x.strokeStyle = `rgba(70,40,20,${rnd(.05,.16)})`; x.lineWidth = rnd(.5,1.5);
+        const yy = r*ph + rnd(6,ph-6); x.beginPath(); x.moveTo(px+2, yy); x.lineTo(px+len-2, yy+rnd(-2,2)); x.stroke(); }
+      px += len;
+    }
+  }
+});
+const PLASTER = canvasTex(128, 128, (x,w,h) => {
+  x.fillStyle = '#f1eee8'; x.fillRect(0,0,w,h);
+  const im = x.getImageData(0,0,w,h);
+  for (let k=0; k<im.data.length; k+=4){ const n = rnd(-5,5); im.data[k]+=n; im.data[k+1]+=n; im.data[k+2]+=n; }
+  x.putImageData(im,0,0);
+});
+function texMat(base, ru, rv, rough){
+  const t = base.clone(); t.needsUpdate = true; t.repeat.set(ru, rv);
+  return new THREE.MeshStandardMaterial({ map:t, roughness:rough });
+}
+const plain = (hex, rough=0.8, metal=0) => new THREE.MeshStandardMaterial({ color:C(hex), roughness:rough, metalness:metal });
+
+function box(w,h,d,x,y,z,mat,{cast=true,recv=true}={}){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
+  m.position.set(x,y,z); m.castShadow = cast; m.receiveShadow = recv; scene.add(m); return m;
+}
+function addBox(w,h,d,x,y,z,color,solid){            // simple rangeen box (agar kabhi chahiye)
+  const m = box(w,h,d,x,y,z,plain(color));
   if (solid) colliders.push({ minx:x-w/2, maxx:x+w/2, minz:z-d/2, maxz:z+d/2 });
-  if (solid) wallMeshes.push(m);
   return m;
 }
-addBox(ROOM.w, 0.2, ROOM.d, 0, -0.1, 0, 0xc8c8c8, false);                                   // floor
-const T = 0.3, wc = 0xe9e4da;
-addBox(ROOM.w, ROOM.h, T, 0, ROOM.h/2, -ROOM.d/2, wc, true);                                 // back
-addBox(ROOM.w, ROOM.h, T, 0, ROOM.h/2,  ROOM.d/2, wc, true);                                 // front
-addBox(T, ROOM.h, ROOM.d, -ROOM.w/2, ROOM.h/2, 0, wc, true);                                 // left
-addBox(T, ROOM.h, ROOM.d,  ROOM.w/2, ROOM.h/2, 0, wc, true);                                 // right
+
+// ---- floor + ceiling ----
+const T = 0.25;                                       // deewar ki motai
+{
+  const floor = box(ROOM.w+2*T, 0.2, ROOM.d+2*T, 0, -0.1, 0, texMat(WOOD, (ROOM.w+2*T)/1.5, (ROOM.d+2*T)/1.5, 0.55), {cast:false});
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w+2*T, ROOM.d+2*T), texMat(PLASTER, 4, 3, 0.95));
+  ceil.rotation.x = Math.PI/2; ceil.position.y = ROOM.h; ceil.receiveShadow = true; scene.add(ceil);   // sirf neeche se dikhti hai
+  const beam = plain(0x1c1c20, 0.7);
+  [-2.2, 1.2].forEach(z => box(ROOM.w, 0.3, 0.25, 0, ROOM.h-0.15, z, beam, {cast:false}));            // kaali lakdi ki beams
+}
+
+// ---- deewar banane wala (window ke liye khali jagah ke saath) ----
+// axis 'x' = deewar x ki taraf lambi (aage/peeche)  |  axis 'z' = deewar z ki taraf lambi (left/right)
+// openings: [{c: centre, w: chaudai, y0: neeche, y1: upar}]
+function buildWall(axis, fixed, length, openings){
+  const H = ROOM.h;
+  const piece = (a0, a1, y0, y1) => {                 // a0..a1 = deewar ke saath-saath, y0..y1 = unchai
+    const len = a1 - a0, hh = y1 - y0; if (len < 0.01 || hh < 0.01) return;
+    const mat = texMat(BRICK, len/1.2, hh/0.6, 0.9), mid = (a0+a1)/2, my = (y0+y1)/2;
+    const m = axis === 'x' ? box(len, hh, T, mid, my, fixed, mat) : box(T, hh, len, fixed, my, mid, mat);
+    wallMeshes.push(m);
+  };
+  let cur = -length/2;
+  openings.slice().sort((p,q)=>p.c-q.c).forEach(o => {
+    piece(cur, o.c - o.w/2, 0, H);
+    piece(o.c - o.w/2, o.c + o.w/2, 0, o.y0);          // window ke neeche
+    piece(o.c - o.w/2, o.c + o.w/2, o.y1, H);          // window ke upar
+    cur = o.c + o.w/2;
+    // window frame + glass
+    const fr = plain(0xf4f4f2, 0.5), th = 0.07, hw = o.w/2, hh = (o.y1-o.y0)/2, my = (o.y0+o.y1)/2;
+    const f = (w,h,d,a,y) => axis === 'x' ? box(w,h,d, a, y, fixed, fr, {cast:false}) : box(d,h,w, fixed, y, a, fr, {cast:false});
+    f(o.w, th, T+0.04, o.c, o.y0 + th/2); f(o.w, th, T+0.04, o.c, o.y1 - th/2);               // neeche/upar
+    f(th, o.y1-o.y0, T+0.04, o.c - hw + th/2, my); f(th, o.y1-o.y0, T+0.04, o.c + hw - th/2, my);   // dono side
+    f(0.04, o.y1-o.y0, T*0.5, o.c, my); f(o.w, 0.04, T*0.5, o.c, my);                          // beech ki cross patti
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(o.w, o.y1-o.y0),
+      new THREE.MeshStandardMaterial({ color:0xcfe3ff, roughness:0.05, transparent:true, opacity:0.1, depthWrite:false, side:THREE.DoubleSide }));
+    if (axis === 'x') glass.position.set(o.c, my, fixed); else { glass.rotation.y = Math.PI/2; glass.position.set(fixed, my, o.c); }
+    scene.add(glass);
+  });
+  piece(cur, length/2, 0, H);
+}
+const HW = ROOM.w/2, HD = ROOM.d/2;
+const WIN = { w:2.2, y0:0.9, y1:2.5 };
+buildWall('x', -HD - T/2, ROOM.w + 2*T, []);                                               // peeche (desk + TV yahan)
+buildWall('x',  HD + T/2, ROOM.w + 2*T, []);                                               // aage (door yahan)
+buildWall('z', -HW - T/2, ROOM.d, [ {c:-1.6, ...WIN}, {c:1.6, ...WIN} ]);                  // left: 2 windows
+buildWall('z',  HW + T/2, ROOM.d, [ {c:-1.6, ...WIN}, {c:1.6, ...WIN} ]);                  // right: 2 windows
+// takrane ke liye (poori deewar ek collider)
+colliders.push({ minx:-HW-T, maxx:HW+T, minz:-HD-T, maxz:-HD },   // back
+               { minx:-HW-T, maxx:HW+T, minz: HD,   maxz: HD+T },  // front
+               { minx:-HW-T, maxx:-HW,  minz:-HD,   maxz: HD },    // left
+               { minx: HW,   maxx: HW+T,minz:-HD,   maxz: HD });   // right
+
+// ---- skirting (deewar ke neeche kaali patti) ----
+{
+  const sk = plain(0x25252a, 0.6), sh = 0.14, sd = 0.03;
+  box(ROOM.w, sh, sd, 0, sh/2, -HD+sd/2, sk, {cast:false}); box(ROOM.w, sh, sd, 0, sh/2, HD-sd/2, sk, {cast:false});
+  box(sd, sh, ROOM.d, -HW+sd/2, sh/2, 0, sk, {cast:false}); box(sd, sh, ROOM.d, HW-sd/2, sh/2, 0, sk, {cast:false});
+}
+
+// ---- door (aage wali deewar par, sirf sajaawat) ----
+{
+  const dx = 3.0, z = HD - 0.04;
+  box(1.12, 2.16, 0.08, dx, 1.08, z, plain(0x1c1c20, 0.6), {cast:false});                                // frame
+  box(0.96, 2.04, 0.06, dx, 1.02, z-0.03, plain(0x8a6140, 0.55), {cast:false});                           // door
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04,12,12), plain(0xc9b27a, 0.3, 0.9));
+  knob.position.set(dx-0.38, 1.0, z-0.08); scene.add(knob);
+}
+
+// ---- ceiling lamps + roshni ----
+{
+  const bulb = new THREE.MeshBasicMaterial({ color:0xfff1d0 });
+  [[0,-0.6],[0,2.2],[-3,-0.6],[3,-0.6]].forEach(([x,z]) => {
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.01,0.01,0.6,6), plain(0x111111)); cord.position.set(x, ROOM.h-0.3, z); scene.add(cord);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11,16,16), bulb); lamp.position.set(x, ROOM.h-0.65, z); scene.add(lamp);
+  });
+  [[0,-0.6,0.55],[0,2.2,0.35]].forEach(([x,z,i]) => {
+    const l = new THREE.PointLight(0xffe9c4, i, 9); l.position.set(x, ROOM.h-0.7, z); scene.add(l);
+  });
+}
+
+// ---- rug (sofa ke neeche) ----
+box(3.4, 0.02, 2.4, 0, 0.01, -0.6, plain(0x8f7761, 1), {cast:false});
 
 /* ============ 4. GLB LOADER (fallback ke saath) ============ */
 // GLB ko ek target height mein fit karta hai aur pair zameen par rakhta hai.
@@ -140,7 +270,7 @@ PROPS.forEach(p => {
 
 /* ============ 5. PLAYER ============ */
 const player = new THREE.Group(); scene.add(player);
-player.position.set(0, 0, 4);
+player.position.set(0, 0, 2.2);
 let mixer = null, actions = {}, current = null;
 
 function makePlaceholder(){
@@ -179,7 +309,7 @@ addEventListener('keyup',   e => keys[e.code] = false);
 
 const joy = document.getElementById('joy'), knob = document.getElementById('knob');
 let joyId = null, camId = null, lastX = 0, lastY = 0;
-let yaw = 0, pitch = 0.45;
+let yaw = 0, pitch = 0.3;
 function joyMove(t){
   const r = joy.getBoundingClientRect();
   let dx = t.clientX - (r.left + r.width/2), dy = t.clientY - (r.top + r.height/2);
@@ -203,7 +333,7 @@ addEventListener('touchmove', e => {
     if (t.identifier === joyId) joyMove(t);
     else if (t.identifier === camId) {
       yaw   -= (t.clientX - lastX) * 0.006;
-      pitch  = Math.min(1.2, Math.max(0.1, pitch + (t.clientY - lastY) * 0.004));
+      pitch  = Math.min(0.9, Math.max(0.05, pitch + (t.clientY - lastY) * 0.004));
       lastX = t.clientX; lastY = t.clientY;
     }
   }
@@ -217,7 +347,7 @@ addEventListener('touchend', e => {
 let mouseDown = false;
 addEventListener('mousedown', () => mouseDown = true);
 addEventListener('mouseup',   () => mouseDown = false);
-addEventListener('mousemove', e => { if (mouseDown) { yaw -= e.movementX*0.005; pitch = Math.min(1.2, Math.max(0.1, pitch + e.movementY*0.004)); } });
+addEventListener('mousemove', e => { if (mouseDown) { yaw -= e.movementX*0.005; pitch = Math.min(0.9, Math.max(0.05, pitch + e.movementY*0.004)); } });
 
 /* ============ 7. GAME LOOP ============ */
 const R = 0.4, SPEED = 4.2;
@@ -257,12 +387,12 @@ function tick(){
   if (mixer) mixer.update(dt);
 
   // third-person camera
-  const dist = 5.5, tx = player.position.x, ty = 1.3, tz = player.position.z;
+  const dist = 3.4, tx = player.position.x, ty = 1.3, tz = player.position.z;
   let cx = tx + Math.sin(yaw)*Math.cos(pitch)*dist;
   let cz = tz + Math.cos(yaw)*Math.cos(pitch)*dist;
   cx = Math.max(-ROOM.w/2+0.6, Math.min(ROOM.w/2-0.6, cx));     // camera room ke andar rahe
   cz = Math.max(-ROOM.d/2+0.6, Math.min(ROOM.d/2-0.6, cz));
-  camera.position.set(cx, ty + Math.sin(pitch)*dist, cz);
+  camera.position.set(cx, Math.min(ty + Math.sin(pitch)*dist, ROOM.h - 0.45), cz);   // ceiling ke andar rahe
   camera.lookAt(tx, ty, tz);
 
   try { renderer.render(scene, camera); }
