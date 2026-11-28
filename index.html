@@ -74,7 +74,9 @@ const HDRI = { file: 'hdri/brown_photostudio_02_1k.hdr', exposure: 1.0,
 
 // Character (Mixamo FBX). Idle.fbx = character + idle animation, Walking.fbx = sirf walking animation.
 // Dono file na mile to purana placeholder (narangi capsule) dikhega.
+var dbgT = 0, dbgInfo = '';   // ?debug ke liye
 const PLAYER_MODEL = {
+  avatarAnims: 'models/character/avatar_anims.json',   // avatar ki animations (idle/walk/run/jump/sit) - avatar ke skeleton ke hisaab se bani
   avatar: 'models/character/avatar.fbx',   // APNA AVATAR. File na mile (ya na chale) to neeche wala Mixamo character dikhega. Band karna ho to ye line hata do.
   idle: 'models/character/Idle.fbx',
   walk: 'models/character/Walking.fbx',
@@ -420,74 +422,49 @@ function measureSit(fbx, clip){
   sitHips = player.worldToLocal(w);                    // player ke hisaab se kamar ki jagah
   tm.stopAllAction(); tm.uncacheRoot(fbx);
 }
-/* ---- APNA AVATAR: Mixamo animations ko avatar ke skeleton par "retarget" karna ----
-   Avatar ki haddiyon ke naam Mixamo jaise hain (Hips, LeftArm...) par bina "mixamorig" prefix ke,
-   aur unki rest-rotation alag hai. Isliye har animation ki rotation ko avatar ke rest-pose ke hisaab se badalte hain. */
-const bkey = n => String(n).replace(/^mixamorig:?/, '');
-function restQuat(o, root){                       // rest-pose mein o ki world rotation (root ke hisaab se)
-  const chain = []; for (let n = o; n && n !== root; n = n.parent) chain.push(n);
-  const q = new THREE.Quaternion();
-  for (let i = chain.length - 1; i >= 0; i--) q.multiply(chain[i].quaternion);
-  return q;
-}
-function captureRest(root){                       // animation lagne SE PEHLE har haddi ka rest-pose yaad kar lo
-  const out = {};
-  root.traverse(o => { if (o.isBone) out[bkey(o.name)] = { name:o.name, w:restQuat(o, root), pw:restQuat(o.parent, root), py:o.position.y }; });
-  return out;
-}
-function retargetClip(clip, srcRest, dstRest){
-  const ratio = (srcRest.Hips && dstRest.Hips && srcRest.Hips.py) ? dstRest.Hips.py / srcRest.Hips.py : 1;   // kamar ki unchai ka farq
-  const tracks = [];
-  clip.tracks.forEach(t => {
-    const dot = t.name.lastIndexOf('.'), key = bkey(t.name.slice(0, dot)), prop = t.name.slice(dot + 1);
-    const s = srcRest[key], d = dstRest[key]; if (!s || !d) return;       // avatar mein ye haddi nahi to chhod do
-    if (prop === 'quaternion') {
-      const A = d.pw.clone().invert().multiply(s.pw);                     // q_new = A * q * B
-      const B = s.w.clone().invert().multiply(d.w);
-      const v = t.values.slice(), q = new THREE.Quaternion();
-      for (let i = 0; i < v.length; i += 4) { q.fromArray(v, i); q.premultiply(A).multiply(B).normalize().toArray(v, i); }
-      tracks.push(new THREE.QuaternionKeyframeTrack(d.name + '.quaternion', t.times, v));
-    } else if (prop === 'position' && key === 'Hips') {
-      tracks.push(new THREE.VectorKeyframeTrack(d.name + '.position', t.times, t.values.map(x => x * ratio)));
-    }
-  });
-  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+/* ---- APNA AVATAR ----
+   Avatar ke liye animations pehle se avatar ke skeleton ke hisaab se taiyaar hain: models/character/avatar_anims.json
+   (idle, walk, run, jump, sit). Yahan sirf wo file padhkar clips banate hain. */
+function clipsFromJSON(data){
+  const clips = {};
+  for (const k in data) {
+    const c = data[k], tracks = [];
+    c.tracks.forEach(t => {
+      const times = new Float32Array(t.t), vals = new Float32Array(t.v);
+      tracks.push(/quaternion$/.test(t.n) ? new THREE.QuaternionKeyframeTrack(t.n, times, vals)
+                                         : new THREE.VectorKeyframeTrack(t.n, times, vals));
+    });
+    clips[k] = new THREE.AnimationClip(k, c.duration, tracks);
+  }
+  return clips;
 }
 function loadCharacter(){
   if (!THREE.FBXLoader) { charState = 'FAIL (FBXLoader nahi chala)'; makePlaceholder(); setStatus(); return; }
   makePlaceholder();                                // jab tak character load ho, capsule dikhe
   if (!PLAYER_MODEL.avatar) return loadMixamoCharacter();
-  const fallback = why => { console.warn('Avatar nahi chala, purana character:', why); loadMixamoCharacter(); };
-  new THREE.FBXLoader().load(PLAYER_MODEL.avatar, av => {
-    try {
-      const dstRest = captureRest(av);              // animation se pehle
-      if (!dstRest.Hips) return fallback('avatar mein Hips haddi nahi mili');
-      fitModel(av, PLAYER_MODEL.height);
-      fixCharacterMaterials(av);
-      removePlaceholder(); player.add(av);
-      mixer = new THREE.AnimationMixer(av);
-      mixer.addEventListener('finished', e => { if (e.action === actions.jump) jumping = false; });
-      charState = 'avatar loading anims'; setStatus();
-      const add = (k, f) => {
-        if (!f.animations.length) return false;
-        const clip = makeInPlace(retargetClip(f.animations[0], captureRest(f), dstRest));
-        actions[k] = mixer.clipAction(clip);
-        if (k === 'jump') { actions[k].setLoop(THREE.LoopOnce, 1); actions[k].clampWhenFinished = false; }
-        else actions[k].setLoop(THREE.LoopRepeat, Infinity);
-        if (k === 'sit') measureSit(av, clip);
-        return true;
-      };
-      // pehle idle (taaki T-pose na dikhe), phir baaki
-      new THREE.FBXLoader().load(PLAYER_MODEL.idle, fi => {
-        add('idle', fi); play('idle');
-        const extra = ['walk','run','jump','sit']; let left = extra.length, bad = '';
-        extra.forEach(k => new THREE.FBXLoader().load(PLAYER_MODEL[k], f => {
-          try { if (!add(k, f)) bad += ' ' + k + '(anim nahi mili)'; } catch (e) { bad += ' ' + k + '(' + e.message + ')'; }
-          if (--left === 0) { charState = bad ? 'avatar partial:' + bad : 'avatar OK'; setStatus(); }
-        }, undefined, err => { bad += ' ' + k + '(file nahi mili)'; if (--left === 0) { charState = 'avatar partial:' + bad; setStatus(); } }));
-      }, undefined, err => { charState = 'avatar: idle file nahi mili'; setStatus(); });
-    } catch (e) { fallback(e && e.message); }
-  }, undefined, err => fallback((err && err.message) || 'avatar file nahi mili'));
+  const fallback = why => { console.warn('Avatar nahi chala, purana character:', why); charState = 'avatar FAIL -> purana: ' + why; setStatus(); loadMixamoCharacter(); };
+  Promise.all([
+    fetch(PLAYER_MODEL.avatarAnims + '?v=2').then(r => { if (!r.ok) throw new Error('avatar_anims.json nahi mili'); return r.json(); }),
+    new Promise((ok, bad) => new THREE.FBXLoader().load(PLAYER_MODEL.avatar, ok, undefined, e => bad(new Error((e && e.message) || 'avatar.fbx nahi mili'))))
+  ]).then(([data, av]) => {
+    if (!findHips(av)) throw new Error('avatar mein Hips haddi nahi mili');
+    const clips = clipsFromJSON(data);
+    fitModel(av, PLAYER_MODEL.height);
+    fixCharacterMaterials(av);
+    removePlaceholder(); player.add(av);
+    mixer = new THREE.AnimationMixer(av);
+    mixer.addEventListener('finished', e => { if (e.action === actions.jump) jumping = false; });
+    ['idle','walk','run','jump','sit'].forEach(k => {
+      if (!clips[k]) return;
+      actions[k] = mixer.clipAction(clips[k]);
+      if (k === 'jump') { actions[k].setLoop(THREE.LoopOnce, 1); actions[k].clampWhenFinished = false; }
+      else actions[k].setLoop(THREE.LoopRepeat, Infinity);
+    });
+    play('idle');
+    if (clips.sit) measureSit(av, clips.sit);
+    window.__avatar = av;
+    charState = 'avatar OK'; setStatus();
+  }).catch(e => fallback(e && e.message));
 }
 function loadMixamoCharacter(){
   if (!placeholderParts.length) makePlaceholder();
@@ -704,6 +681,10 @@ function tick(){
     } else { running = false; if (!jumping) play('idle'); }
   }
   if (mixer) mixer.update(dt);
+  if (Q.has('debug') && window.__avatar && (dbgT = (typeof dbgT === 'number' ? dbgT : 0) + dt) > 0.5) {   // ?debug: avatar ki haalat status line mein
+    dbgT = 0; const hp = findHips(window.__avatar), w = new THREE.Vector3(); hp.getWorldPosition(w);
+    dbgInfo = ` | anim=${current} hips=${w.x.toFixed(2)},${w.y.toFixed(2)},${w.z.toFixed(2)} player=${player.position.x.toFixed(1)},${player.position.z.toFixed(1)}`; setStatus();
+  }
   if (TV.on && TV.video) TV.video.volume = Math.min(1, Math.max(0.2, 1.15 - Math.hypot(player.position.x - TV.x, player.position.z - TV.z) / 6));   // door jao to awaaz dheemi
   updateUI();
   if (clockSecond) { const n = new Date(); clockSecond.rotation.z = clockBase - (n.getSeconds() + n.getMilliseconds()/1000) / 60 * Math.PI * 2; }
@@ -725,7 +706,7 @@ function tick(){
 }
 function setStatus(){
   document.getElementById('status').textContent =
-    `joystick = chalo, baaki screen drag = camera | GLB: ${glbCount}/${PROPS.length} | Char: ${charState} | HDRI: ${hdriState} | build: ${window.__BUILD || '...'}`;
+    `joystick = chalo, baaki screen drag = camera | GLB: ${glbCount}/${PROPS.length} | Char: ${charState} | HDRI: ${hdriState} | build: ${window.__BUILD || '...'}${dbgInfo}`;
 }
 addEventListener('resize', () => {
   camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
