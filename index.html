@@ -24,7 +24,11 @@
 const ROOM = { w: 20, d: 16, h: 4 };            // room ka size (meter)
 
 // HDRI (lighting + reflection). File na mile to neeche wala nakli aasmaan use hoga.
-const HDRI = { file: 'hdri/brown_photostudio_02_2k.hdr', exposure: 1.0, background: true, hideWalls: true };   // exposure: 0.6 = dark, 1.4 = bright | background:true = studio aasmaan ki jagah dikhe | hideWalls:true = deewarein chhupao (takrana chalu rahega)
+const Q = new URLSearchParams(location.search);   // test: ?nohdri  ya  ?bg
+const HDRI = { file: 'hdri/brown_photostudio_02_1k.hdr', exposure: 1.0,
+               enabled: !Q.has('nohdri'),      // lighting + reflection
+               background: Q.has('bg'),        // studio dikhe (heavy, phone par crash kar sakta hai)
+               hideWalls: Q.has('bg') };
 
 // Character ka GLB. Abhi null = placeholder. Meshy se banao, phir 'models/character.glb' likho.
 const PLAYER_MODEL = null;                       // example: 'models/character.glb'
@@ -64,8 +68,9 @@ renderer.toneMappingExposure = HDRI.exposure;
 })();
 // asli HDRI load karo; mil gaya to fallback ki jagah yahi lagega
 let hdriState = 'loading';
-if (THREE.RGBELoader) {
-  new THREE.RGBELoader().setDataType(THREE.UnsignedByteType).load(HDRI.file + '?v=3', tex => {
+if (!HDRI.enabled) { hdriState = 'band (?nohdri)'; }
+else if (THREE.RGBELoader) {
+  new THREE.RGBELoader().setDataType(THREE.UnsignedByteType).load(HDRI.file + '?v=4', tex => {
     tex.mapping = THREE.EquirectangularReflectionMapping;
     const pm = new THREE.PMREMGenerator(renderer);
     const envTex = pm.fromEquirectangular(tex).texture;
