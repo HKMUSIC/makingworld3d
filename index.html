@@ -66,10 +66,10 @@
 const ROOM = { w: 10, d: 8, h: 3.2 };           // room ka size (meter): chaudai, lambai, unchai
 
 // HDRI (lighting + reflection). File na mile to neeche wala nakli aasmaan use hoga.
-const Q = new URLSearchParams(location.search);   // test: ?nohdri (HDRI band)  ya  ?nobg (studio background band)
+const Q = new URLSearchParams(location.search);   // test: ?nohdri (HDRI band)  ya  ?studio (window se studio photo dikhao)
 const HDRI = { file: 'hdri/brown_photostudio_02_1k.hdr', exposure: 1.0,
                enabled: !Q.has('nohdri'),      // lighting + reflection
-               background: !Q.has('nobg'),     // studio aas-paas dikhe
+               background: Q.has('studio'),    // studio photo aas-paas dikhana (sirf test: ?studio). Normal mein bahar bagicha dikhta hai
                hideWalls: Q.has('open') };     // ?open = deewarein chhupao (test)
 
 // Character (Mixamo FBX). Idle.fbx = character + idle animation, Walking.fbx = sirf walking animation.
@@ -270,6 +270,54 @@ colliders.push({ minx:-HW-T, maxx:HW+T, minz:-HD-T, maxz:-HD },   // back
                { minx:-HW-T, maxx:HW+T, minz: HD,   maxz: HD+T },  // front
                { minx:-HW-T, maxx:-HW,  minz:-HD,   maxz: HD },    // left
                { minx: HW,   maxx: HW+T,minz:-HD,   maxz: HD });   // right
+
+/* ============ 3b. BAHAR KA BAGICHA (aasmaan + ghaas + ped + baad) ============ */
+{
+  const horizon = 0xd6e9f8;
+  scene.background = C(horizon);
+  scene.fog = new THREE.Fog(C(horizon), 22, 85);              // door ka ghaas dheere dheere aasmaan mein ghul jaye
+  // aasmaan (gumbad): upar gehra neela, kshitij par halka
+  const sc = document.createElement('canvas'); sc.width = 4; sc.height = 256;
+  const sx = sc.getContext('2d'), sg = sx.createLinearGradient(0,0,0,256);
+  sg.addColorStop(0, '#3d83d4'); sg.addColorStop(0.28, '#7db4e8'); sg.addColorStop(0.47, '#cfe5f7'); sg.addColorStop(0.5, '#d6e9f8'); sg.addColorStop(1, '#d6e9f8');
+  sx.fillStyle = sg; sx.fillRect(0,0,4,256);
+  const skyTex = new THREE.CanvasTexture(sc); skyTex.encoding = THREE.sRGBEncoding;
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(150, 24, 16),
+    new THREE.MeshBasicMaterial({ map:skyTex, side:THREE.BackSide, fog:false, depthWrite:false, toneMapped:false }));
+  sky.renderOrder = -1; scene.add(sky);
+
+  // ghaas ka maidan (Poly Haven grass_ground). File na mile to hara rang.
+  const TILE = 3;                                              // ek texture kitne meter mein
+  const gmat = new THREE.MeshStandardMaterial({ color:C(0x5f7f3a), roughness:1, metalness:0 });
+  const tl = new THREE.TextureLoader(), GP = 'models/ground/grass_ground_';
+  const prep = (t, srgb) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(300/TILE, 300/TILE); t.anisotropy = Math.min(8, MAXANI); if (srgb) t.encoding = THREE.sRGBEncoding; t.needsUpdate = true; return t; };
+  tl.load(GP + 'diff_1k.jpg', t => { gmat.map = prep(t, true); gmat.color.set(0xffffff); gmat.needsUpdate = true; });
+  tl.load(GP + 'nor_gl_1k.jpg', t => { gmat.normalMap = prep(t, false); gmat.needsUpdate = true; });
+  tl.load(GP + 'arm_1k.jpg', t => { gmat.roughnessMap = prep(t, false); gmat.needsUpdate = true; });   // arm ke green channel mein roughness
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), gmat);
+  ground.rotation.x = -Math.PI/2; ground.position.y = -0.02; ground.receiveShadow = false; scene.add(ground);
+
+  // ped, jhaadiyan, baad - sab halke (low-poly), shadow nahi
+  const trunkMat = plain(0x5b4330, 0.95), leafA = plain(0x3f7a35, 0.9), leafB = plain(0x4f8f3c, 0.9), bushMat = plain(0x3a6b30, 0.95), fenceMat = plain(0xb08a5a, 0.9);
+  const trunkG = new THREE.CylinderGeometry(0.14, 0.24, 2.4, 7), crownG = new THREE.IcosahedronGeometry(1.5, 1), bushG = new THREE.IcosahedronGeometry(0.6, 1);
+  const put = (m, x, y, z, sx=1, sy=1, sz=1) => { m.position.set(x,y,z); m.scale.set(sx,sy,sz); scene.add(m); return m; };
+  const tree = (x, z, k=1) => {
+    put(new THREE.Mesh(trunkG, trunkMat), x, 1.2*k, z, k, k, k);
+    put(new THREE.Mesh(crownG, leafA), x, 3.0*k, z, 1.15*k, 1.0*k, 1.15*k);
+    put(new THREE.Mesh(crownG, leafB), x + 0.2*k, 4.0*k, z - 0.1*k, 0.8*k, 0.8*k, 0.8*k);
+  };
+  [[-11,-6,1.1],[-14,1,1.3],[-10,7,1.0],[-17,-9,1.4],[-16,8,1.2],[11,-7,1.2],[14,0,1.4],[10.5,6,1.0],[16,-10,1.3],[17,8,1.1],
+   [-4,-13,1.2],[5,-14,1.3],[-8,-18,1.5],[9,-19,1.4],[-3,14,1.1],[6,15,1.2]].forEach(p => tree(p[0], p[1], p[2]));
+  [[-7.2,-3.4],[-7.6,-0.4],[-7.1,3.6],[-7.8,5.6],[7.3,-3.8],[7.1,-0.2],[7.7,3.2],[7.2,5.4]].forEach((p,i) => {
+    put(new THREE.Mesh(bushG, bushMat), p[0], 0.38, p[1], 1.2 + (i%3)*0.25, 0.8 + (i%2)*0.2, 1.1);
+  });
+  // lakdi ki baad (dono taraf, kamre se ~9 m door)
+  const fenceX = [-9.5, 9.5];
+  fenceX.forEach(fx => {
+    for (let z = -12; z <= 12; z += 2) { put(new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.1, 0.12), fenceMat), fx, 0.55, z); }
+    [0.4, 0.85].forEach(y => put(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 24), fenceMat), fx, y, 0));
+  });
+}
 
 // ---- skirting (deewar ke neeche kaali patti) ----
 {
