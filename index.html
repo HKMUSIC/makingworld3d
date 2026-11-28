@@ -24,11 +24,11 @@
 const ROOM = { w: 20, d: 16, h: 4 };            // room ka size (meter)
 
 // HDRI (lighting + reflection). File na mile to neeche wala nakli aasmaan use hoga.
-const Q = new URLSearchParams(location.search);   // test: ?nohdri  ya  ?bg
+const Q = new URLSearchParams(location.search);   // test: ?nohdri (HDRI band)  ya  ?nobg (studio background band)
 const HDRI = { file: 'hdri/brown_photostudio_02_1k.hdr', exposure: 1.0,
                enabled: !Q.has('nohdri'),      // lighting + reflection
-               background: Q.has('bg'),        // studio dikhe (heavy, phone par crash kar sakta hai)
-               hideWalls: Q.has('bg') };
+               background: !Q.has('nobg'),     // studio aas-paas dikhe
+               hideWalls: !Q.has('nobg') };    // studio dikhane ke liye deewarein chhupti hain (takrana chalu)
 
 // Character ka GLB. Abhi null = placeholder. Meshy se banao, phir 'models/character.glb' likho.
 const PLAYER_MODEL = null;                       // example: 'models/character.glb'
