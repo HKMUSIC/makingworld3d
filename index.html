@@ -24,7 +24,7 @@
 const ROOM = { w: 20, d: 16, h: 4 };            // room ka size (meter)
 
 // HDRI (lighting + reflection). File na mile to neeche wala nakli aasmaan use hoga.
-const HDRI = { file: 'hdri/brown_photostudio_02_2k.hdr', exposure: 1.0 };   // exposure: 0.6 = dark, 1.4 = bright
+const HDRI = { file: 'hdri/brown_photostudio_02_2k.hdr', exposure: 1.0, background: true };   // exposure: 0.6 = dark, 1.4 = bright | background:true = studio aasmaan ki jagah dikhe
 
 // Character ka GLB. Abhi null = placeholder. Meshy se banao, phir 'models/character.glb' likho.
 const PLAYER_MODEL = null;                       // example: 'models/character.glb'
@@ -68,13 +68,15 @@ if (THREE.RGBELoader) {
     tex.mapping = THREE.EquirectangularReflectionMapping;
     const pm = new THREE.PMREMGenerator(renderer);
     scene.environment = pm.fromEquirectangular(tex).texture;
-    tex.dispose(); pm.dispose();
+    if (HDRI.background) { scene.background = tex; scene.fog = null; }   // studio bhi dikhe
+    else tex.dispose();
+    pm.dispose();
   }, undefined, () => console.warn('HDRI nahi mila:', HDRI.file));
 }
 document.body.appendChild(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight(0xffffff, C(0x7a7a88), 0.5));
-const sun = new THREE.DirectionalLight(0xffffff, 0.7);
+scene.add(new THREE.HemisphereLight(0xffffff, C(0x7a7a88), 0.15));
+const sun = new THREE.DirectionalLight(0xffffff, 0.45);
 sun.position.set(8, 12, 6); sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left:-16, right:16, top:16, bottom:-16 });
