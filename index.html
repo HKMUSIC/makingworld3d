@@ -18,9 +18,13 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/RGBELoader.js"></script>
 <script>
 /* ============ 1. SETTINGS: yahan se sab control hota hai ============ */
 const ROOM = { w: 20, d: 16, h: 4 };            // room ka size (meter)
+
+// HDRI (lighting + reflection). File na mile to neeche wala nakli aasmaan use hoga.
+const HDRI = { file: 'hdri/brown_photostudio_02_2k.hdr', exposure: 1.0 };   // exposure: 0.6 = dark, 1.4 = bright
 
 // Character ka GLB. Abhi null = placeholder. Meshy se banao, phir 'models/character.glb' likho.
 const PLAYER_MODEL = null;                       // example: 'models/character.glb'
@@ -47,6 +51,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.outputEncoding = THREE.sRGBEncoding;           // asli rang dikhane ke liye
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = HDRI.exposure;
 // chhota sa nakli "aasmaan" jo metal/chamak par reflection deta hai (realistic look)
 (function(){
   const c = document.createElement('canvas'); c.width = 256; c.height = 128;
@@ -55,8 +60,17 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
   x.fillStyle = g; x.fillRect(0,0,256,128);
   const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.encoding = THREE.sRGBEncoding;
   const pm = new THREE.PMREMGenerator(renderer);
-  scene.environment = pm.fromEquirectangular(t).texture;
+  scene.environment = pm.fromEquirectangular(t).texture;     // fallback
 })();
+// asli HDRI load karo; mil gaya to fallback ki jagah yahi lagega
+if (THREE.RGBELoader) {
+  new THREE.RGBELoader().setDataType(THREE.UnsignedByteType).load(HDRI.file, tex => {
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    const pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromEquirectangular(tex).texture;
+    tex.dispose(); pm.dispose();
+  }, undefined, () => console.warn('HDRI nahi mila:', HDRI.file));
+}
 document.body.appendChild(renderer.domElement);
 
 scene.add(new THREE.HemisphereLight(0xffffff, C(0x7a7a88), 0.5));
