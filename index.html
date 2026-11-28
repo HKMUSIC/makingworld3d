@@ -24,7 +24,7 @@
 const ROOM = { w: 20, d: 16, h: 4 };            // room ka size (meter)
 
 // HDRI (lighting + reflection). File na mile to neeche wala nakli aasmaan use hoga.
-const HDRI = { file: 'hdri/brown_photostudio_02_2k.hdr', exposure: 1.0, background: true };   // exposure: 0.6 = dark, 1.4 = bright | background:true = studio aasmaan ki jagah dikhe
+const HDRI = { file: 'hdri/brown_photostudio_02_2k.hdr', exposure: 1.0, background: true, hideWalls: true };   // exposure: 0.6 = dark, 1.4 = bright | background:true = studio aasmaan ki jagah dikhe | hideWalls:true = deewarein chhupao (takrana chalu rahega)
 
 // Character ka GLB. Abhi null = placeholder. Meshy se banao, phir 'models/character.glb' likho.
 const PLAYER_MODEL = null;                       // example: 'models/character.glb'
@@ -63,17 +63,18 @@ renderer.toneMappingExposure = HDRI.exposure;
   scene.environment = pm.fromEquirectangular(t).texture;     // fallback
 })();
 // asli HDRI load karo; mil gaya to fallback ki jagah yahi lagega
+let hdriState = 'loading';
 if (THREE.RGBELoader) {
-  new THREE.RGBELoader().setDataType(THREE.UnsignedByteType).load(HDRI.file, tex => {
+  new THREE.RGBELoader().setDataType(THREE.UnsignedByteType).load(HDRI.file + '?v=3', tex => {
     tex.mapping = THREE.EquirectangularReflectionMapping;
     const pm = new THREE.PMREMGenerator(renderer);
     scene.environment = pm.fromEquirectangular(tex).texture;
-    if (HDRI.background) { scene.background = tex; scene.fog = null; }   // studio bhi dikhe
-    else tex.dispose();
     pm.dispose();
-  }, undefined, () => console.warn('HDRI nahi mila:', HDRI.file));
-}
-document.body.appendChild(renderer.domElement);
+    if (HDRI.background) { scene.background = tex; scene.fog = null; }   // studio bhi dikhe
+    if (HDRI.hideWalls) wallMeshes.forEach(w => w.visible = false);       // collider rehta hai
+    hdriState = 'OK'; setStatus();
+  }, undefined, () => { hdriState = 'FAIL (file nahi mili)'; setStatus(); });
+} else { hdriState = 'FAIL (RGBELoader nahi chala)'; }
 
 scene.add(new THREE.HemisphereLight(0xffffff, C(0x7a7a88), 0.15));
 const sun = new THREE.DirectionalLight(0xffffff, 0.45);
@@ -83,14 +84,16 @@ Object.assign(sun.shadow.camera, { left:-16, right:16, top:16, bottom:-16 });
 scene.add(sun);
 
 /* ============ 3. ROOM (floor + deewarein) ============ */
-const colliders = [];   // har collider = {minx,maxx,minz,maxz}
+const colliders = [];
+const wallMeshes = [];   // har collider = {minx,maxx,minz,maxz}
 function addBox(w,h,d,x,y,z,color,solid){
   const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color: C(color)}));
   m.position.set(x,y,z); m.castShadow = m.receiveShadow = true; scene.add(m);
   if (solid) colliders.push({ minx:x-w/2, maxx:x+w/2, minz:z-d/2, maxz:z+d/2 });
+  if (solid) wallMeshes.push(m);
   return m;
 }
-addBox(ROOM.w, 0.2, ROOM.d, 0, -0.1, 0, 0xcdbfa6, false);                                   // floor
+addBox(ROOM.w, 0.2, ROOM.d, 0, -0.1, 0, 0xc8c8c8, false);                                   // floor
 const T = 0.3, wc = 0xe9e4da;
 addBox(ROOM.w, ROOM.h, T, 0, ROOM.h/2, -ROOM.d/2, wc, true);                                 // back
 addBox(ROOM.w, ROOM.h, T, 0, ROOM.h/2,  ROOM.d/2, wc, true);                                 // front
@@ -259,7 +262,7 @@ function tick(){
 }
 function setStatus(){
   document.getElementById('status').textContent =
-    `joystick = chalo, baaki screen drag = camera | GLB loaded: ${glbCount}/${PROPS.length}`;
+    `joystick = chalo, baaki screen drag = camera | GLB: ${glbCount}/${PROPS.length} | HDRI: ${hdriState}`;
 }
 addEventListener('resize', () => {
   camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
