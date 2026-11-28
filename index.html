@@ -42,11 +42,19 @@
   #hud { display:none; position:fixed; top:env(safe-area-inset-top,0); left:0; right:0; padding:10px 14px; color:#fff; font-size:13px; pointer-events:none; text-shadow:0 1px 3px #000; }
   #joy { position:fixed; left:24px; bottom:calc(24px + env(safe-area-inset-bottom,0)); width:120px; height:120px; border-radius:50%; background:rgba(255,255,255,.12); border:2px solid rgba(255,255,255,.3); }
   #knob { position:absolute; left:40px; top:40px; width:40px; height:40px; border-radius:50%; background:rgba(255,255,255,.55); }
+  /* chhote buttons (TV, Baitho, Jump) */
+  #acts { position:fixed; right:14px; bottom:calc(84px + env(safe-area-inset-bottom,0)); display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
+  .btn { font:600 12px system-ui,sans-serif; line-height:1; padding:7px 12px; border-radius:16px; color:#fff; background:rgba(15,15,22,.55); border:1px solid rgba(255,255,255,.3);
+         backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); touch-action:manipulation; -webkit-tap-highlight-color:transparent; cursor:pointer; }
+  .btn:active { background:rgba(255,255,255,.3); }
+  #jump { position:fixed; right:18px; bottom:calc(30px + env(safe-area-inset-bottom,0)); display:none; }
 </style>
 </head>
 <body>
 <div id="hud">3droom v4 CLOCK &mdash; <span id="status">loading...</span></div>
 <div id="joy"><div id="knob"></div></div>
+<div id="acts"></div>
+<button id="jump" class="btn">⤒ Jump</button>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -69,10 +77,17 @@ const HDRI = { file: 'hdri/brown_photostudio_02_1k.hdr', exposure: 1.0,
 const PLAYER_MODEL = {
   idle: 'models/character/Idle.fbx',
   walk: 'models/character/Walking.fbx',
+  run:  'models/character/Running.fbx',
+  jump: 'models/character/Jump.fbx',
+  sit:  'models/character/Sitting_Rubbing_Arm.fbx',
   height: 1.7,          // character kitna lamba dikhe (meter)
   walkRefSpeed: 1.5,    // walking animation asal mein kitni speed (m/s) ke liye bani hai; isse foot-sliding theek rehti hai
-  fade: 0.25,           // idle <-> walk ka smooth mix (second)
+  runRefSpeed: 3.6,     // running animation ki asal speed (m/s)
+  fade: 0.25,           // animations ke beech smooth mix (second)
 };
+const WALK_SPEED = 2.2, RUN_SPEED = 4.2;   // chalne / bhaagne ki speed (m/s). Joystick poora kinare tak dabao = run, Shift = run
+const TV_VIDEO = 'models/tv_video.mp4';    // TV ki video (awaaz ke saath)
+const SEAT = { x:0, z:-0.58, top:0.38, yaw:Math.PI, standZ:-1.5 };   // sofa par baithne ki jagah (top = gaddi ki unchai)
 
 // Room ki cheezein. Har cheez ka GLB file ka path likho; file na mile to colored box dikhega.
 // size = [width, height, depth] meter mein. GLB khud is size mein fit ho jayega.
@@ -80,7 +95,7 @@ let clockSecond = null, clockBase = 0;          // clock ki second wali suyi (as
 const PROPS = [
   // pos = [x, y, z]  |  rotY = ghumaav (radian, 3.14 = ulta)  |  size = [w, h, d] meter  |  solid:false = takrana nahi
   { name:'desk', file:'models/desk/metal_office_desk_1k.gltf',   pos:[0,0,-3.45],   rotY:0,       size:[2.0,0.79,0.95], color:0x777b80 },
-  { name:'tv',   file:'models/tv_01/Television_01_1k.gltf',      pos:[0,0.79,-3.5], rotY:0,      size:[0.6,0.46,0.47],  color:0x222228, solid:false },
+  { name:'tv',   file:'models/tv_01/Television_01_1k.gltf',      pos:[0,0.79,-3.5], rotY:0,      size:[0.6,0.46,0.47],  color:0x222228, solid:false, setup: m => setupTV(m) },
   { name:'clock', file:'models/wall_clock.glb',    pos:[0,1.95,-3.99], rotY:0,      size:[0.5,0.5,0.05],  color:0x222222, solid:false },   // pos y = clock ka neeche ka hissa (beech = 1.95+0.25 = 2.2m)
   { name:'sofa', file:'models/sofa_02/sofa_02_1k.gltf',          pos:[0,0,-0.6],    rotY:Math.PI, size:[1.81,0.71,0.82], color:0x8a6f9e },
   // wall clock: peeche ki deewar par, TV ke upar (pos y = ghadi ke neeche ka hissa, centre = 1.84+0.16 = 2.0 m)
@@ -310,7 +325,7 @@ PROPS.forEach(p => {
   ph.position.y = h/2; ph.castShadow = ph.receiveShadow = true; group.add(ph);   // placeholder
   loadGLB(p.file, g => {
     group.remove(ph);
-    const m = g.scene; fitModel(m, h); group.add(m); if (p.name === 'clock') setupClock(m); glbCount++; setStatus();
+    const m = g.scene; fitModel(m, h); group.add(m); if (p.name === 'clock') setupClock(m); if (p.setup) p.setup(m); glbCount++; setStatus();
   }, () => {});
 });
 
@@ -375,44 +390,160 @@ function fixCharacterMaterials(root){
     o.material = Array.isArray(o.material) ? out : out[0];
   });
 }
+let jumping = false;
+function findHips(root){ let h = null; root.traverse(o => { if (!h && /Hips$/.test(o.name)) h = o; }); return h; }
 function play(name){
+  if (name === 'run' && !actions.run) name = 'walk';
   if (!mixer || current === name || !actions[name]) return;
   const next = actions[name], prev = current && actions[current], f = PLAYER_MODEL.fade;
   next.reset().setEffectiveWeight(1).play();
   if (prev) prev.crossFadeTo(next, f, false); else next.fadeIn(f);
   current = name;
 }
+function doJump(){
+  if (!actions.jump || jumping || seat.state !== 'none') return;
+  jumping = true;
+  const a = actions.jump, prev = current && actions[current];
+  a.reset().setEffectiveWeight(1).play();
+  if (prev) prev.crossFadeTo(a, 0.1, false);
+  current = 'jump';
+}
+// baithne ki pose mein kamar (hips) kahan aati hai - isse character ko gaddi par theek jagah rakhte hain
+let sitHips = null;
+function measureSit(fbx, clip){
+  const hips = findHips(fbx); if (!hips) return;
+  const tm = new THREE.AnimationMixer(fbx);
+  tm.clipAction(clip).play(); tm.setTime(clip.duration * 0.5);
+  player.updateMatrixWorld(true); fbx.updateMatrixWorld(true);
+  const w = new THREE.Vector3(); hips.getWorldPosition(w);
+  sitHips = player.worldToLocal(w);                    // player ke hisaab se kamar ki jagah
+  tm.stopAllAction(); tm.uncacheRoot(fbx);
+}
 function loadCharacter(){
   if (!THREE.FBXLoader) { charState = 'FAIL (FBXLoader nahi chala)'; makePlaceholder(); setStatus(); return; }
   makePlaceholder();                                // jab tak character load ho, capsule dikhe
-  const loader = new THREE.FBXLoader();
-  loader.load(PLAYER_MODEL.idle, fbx => {
+  new THREE.FBXLoader().load(PLAYER_MODEL.idle, fbx => {
     fbx.updateMatrixWorld(true);
     fitModel(fbx, PLAYER_MODEL.height);             // FBX cm mein hota hai: yahan sahi size + pair zameen par
     fixCharacterMaterials(fbx);
     removePlaceholder(); player.add(fbx);
     mixer = new THREE.AnimationMixer(fbx);
+    mixer.addEventListener('finished', e => { if (e.action === actions.jump) jumping = false; });
     if (fbx.animations.length) {
       actions.idle = mixer.clipAction(makeInPlace(fbx.animations[0]));
       actions.idle.setLoop(THREE.LoopRepeat, Infinity);
     }
     play('idle');
-    charState = 'OK (idle)'; setStatus();
-    loader.load(PLAYER_MODEL.walk, w => {
-      if (w.animations.length) {
-        actions.walk = mixer.clipAction(makeInPlace(w.animations[0]));
-        actions.walk.setLoop(THREE.LoopRepeat, Infinity);
-        charState = 'OK'; setStatus();
-      } else { charState = 'walk file mein animation nahi mili'; setStatus(); }
-    }, undefined, err => { charState = 'FAIL walk: ' + ((err && err.message) || 'file nahi mili'); setStatus(); });
+    charState = 'loading anims'; setStatus();
+    const extra = ['walk','run','jump','sit']; let left = extra.length, bad = '';
+    extra.forEach(k => new THREE.FBXLoader().load(PLAYER_MODEL[k], f => {
+      if (f.animations.length) {
+        const clip = makeInPlace(f.animations[0]);
+        actions[k] = mixer.clipAction(clip);
+        if (k === 'jump') { actions[k].setLoop(THREE.LoopOnce, 1); actions[k].clampWhenFinished = false; }
+        else actions[k].setLoop(THREE.LoopRepeat, Infinity);
+        if (k === 'sit') measureSit(fbx, clip);
+      } else bad += ' ' + k + '(anim nahi mili)';
+      if (--left === 0) { charState = bad ? 'partial:' + bad : 'OK'; setStatus(); }
+    }, undefined, err => { bad += ' ' + k + '(file nahi mili)'; if (--left === 0) { charState = 'partial:' + bad; setStatus(); } }));
   }, undefined, err => { charState = 'FAIL idle: ' + ((err && err.message) || 'file nahi mili'); setStatus(); });
 }
 if (PLAYER_MODEL) loadCharacter(); else makePlaceholder();
 
+/* ============ 5b. SOFA PAR BAITHNA + TV + CHHOTE BUTTONS ============ */
+const seat = { state:'none', t:0, dur:0.8, from:null, to:null };     // none | in | seated | out
+function seatTarget(){
+  const h = sitHips || { x:0, y:0.55, z:0 }, c = Math.cos(SEAT.yaw), sn = Math.sin(SEAT.yaw);
+  return { x: SEAT.x - (h.x*c + h.z*sn), z: SEAT.z - (-h.x*sn + h.z*c), y: Math.max(-0.15, SEAT.top + 0.10 - h.y), yaw: SEAT.yaw };
+}
+function startSit(){
+  if (!actions.sit || seat.state !== 'none' || jumping) return;
+  const t = seatTarget();
+  seat.from = { x:player.position.x, y:player.position.y, z:player.position.z, yaw:player.rotation.y };
+  seat.to = t; seat.t = 0; seat.dur = 0.8; seat.state = 'in';
+  play('sit');
+}
+function startStand(){
+  if (seat.state !== 'seated') return;
+  seat.from = { x:player.position.x, y:player.position.y, z:player.position.z, yaw:player.rotation.y };
+  seat.to = { x:SEAT.x, y:0, z:SEAT.standZ, yaw:SEAT.yaw }; seat.t = 0; seat.dur = 0.7; seat.state = 'out';
+  play('idle');
+}
+function seatUpdate(dt){
+  seat.t = Math.min(1, seat.t + dt / seat.dur);
+  const e = seat.t*seat.t*(3 - 2*seat.t), a = seat.from, b = seat.to;
+  player.position.set(a.x + (b.x-a.x)*e, a.y + (b.y-a.y)*e, a.z + (b.z-a.z)*e);
+  let d = b.yaw - a.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+  player.rotation.y = a.yaw + d*e;
+  if (seat.t >= 1) seat.state = seat.state === 'in' ? 'seated' : 'none';
+}
+
+// ---- TV: screen par video (awaaz ke saath), TV ke paas jao to chhota On/Off button ----
+const TV = { ready:false, on:false, video:null, screen:null, light:null, x:0, z:-3.5 };
+function setupTV(root){
+  const v = document.createElement('video');
+  v.src = TV_VIDEO; v.loop = true; v.playsInline = true; v.preload = 'metadata';
+  v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+  const tex = new THREE.VideoTexture(v);
+  tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.encoding = THREE.sRGBEncoding;
+  // TV ki kamaan jaisi (curved) screen ke naap se plane: x,y = screen ki jagah, z = screen ka ubhaar
+  const W = 0.35, H = 0.268, cx = -0.07, cy = 0.256;
+  const geo = new THREE.PlaneGeometry(W, H, 14, 10), pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = cx + pos.getX(i), y = cy + pos.getY(i);
+    pos.setXYZ(i, x, y, 0.1965 - 0.645*(x + 0.0655)*(x + 0.0655) - 1.17*(y - 0.259)*(y - 0.259));
+  }
+  geo.computeVertexNormals();
+  const screen = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map:tex, toneMapped:false }));
+  screen.visible = false; root.add(screen);
+  const light = new THREE.PointLight(0xa9c8ff, 0, 4.5); light.position.set(cx, cy, 0.6); root.add(light);   // TV on ho to halki neeli roshni
+  // video ko screen mein poora fit (cover): zaroorat ho to kinare thode kat jate hain, kheench kar bigadta nahi
+  const fit = () => {
+    const va = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 480/416, sa = W / H;
+    if (va < sa) { tex.repeat.set(1, va/sa); tex.offset.set(0, (1 - va/sa)/2); }
+    else { tex.repeat.set(sa/va, 1); tex.offset.set((1 - sa/va)/2, 0); }
+  };
+  fit(); v.addEventListener('loadedmetadata', fit);
+  Object.assign(TV, { ready:true, video:v, screen, light });
+}
+function tvToggle(){
+  if (!TV.ready) return;
+  TV.on = !TV.on;
+  if (TV.on) {
+    TV.video.muted = false; TV.video.volume = 1;
+    const pr = TV.video.play(); if (pr && pr.catch) pr.catch(() => { TV.video.muted = true; TV.video.play().catch(() => {}); });
+    TV.screen.visible = true; TV.light.intensity = 0.8;
+  } else { TV.video.pause(); TV.screen.visible = false; TV.light.intensity = 0; }
+}
+
+// ---- chhote buttons ----
+const actsBox = document.getElementById('acts'), jumpBtn = document.getElementById('jump');
+function onTap(el, fn){
+  ['touchstart','mousedown'].forEach(ev => el.addEventListener(ev, e => e.stopPropagation(), { passive:true }));
+  el.addEventListener('touchend', e => { e.preventDefault(); fn(); });      // touch par seedha (video/awaaz ke liye zaroori)
+  el.addEventListener('click', fn);                                          // mouse ke liye
+}
+function mkBtn(fn){ const b = document.createElement('button'); b.className = 'btn'; b.style.display = 'none'; b._t = ''; onTap(b, fn); actsBox.appendChild(b); return b; }
+function setBtn(b, show, text){
+  const d = show ? 'block' : 'none'; if (b.style.display !== d) b.style.display = d;
+  if (show && b._t !== text) { b.textContent = text; b._t = text; }
+}
+const btnTV = mkBtn(() => tvToggle());
+const btnSit = mkBtn(() => { if (seat.state === 'seated') startStand(); else startSit(); });
+onTap(jumpBtn, () => doJump());
+function updateUI(){
+  const px = player.position.x, pz = player.position.z;
+  setBtn(btnTV, TV.ready && Math.hypot(px - TV.x, pz - TV.z) < 3.2, TV.on ? '📺 TV Off' : '📺 TV On');
+  const canSit = !!actions.sit && seat.state === 'none' && !jumping && pz < -0.95 && Math.hypot(px - SEAT.x, pz + 1.0) < 1.6;
+  const canStand = seat.state === 'seated';
+  setBtn(btnSit, canSit || canStand, canStand ? '🧍 Utho' : '🪑 Baitho');
+  const jd = actions.jump && seat.state === 'none' ? 'block' : 'none'; if (jumpBtn.style.display !== jd) jumpBtn.style.display = jd;
+}
+
 /* ============ 6. CONTROLS (joystick + keyboard + camera drag) ============ */
 const move = { x:0, z:0 };
 const keys = {};
-addEventListener('keydown', e => keys[e.code] = true);
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') { e.preventDefault(); doJump(); } });
 addEventListener('keyup',   e => keys[e.code] = false);
 
 const joy = document.getElementById('joy'), knob = document.getElementById('knob');
@@ -458,7 +589,7 @@ addEventListener('mouseup',   () => mouseDown = false);
 addEventListener('mousemove', e => { if (mouseDown) { yaw -= e.movementX*0.005; pitch = Math.min(0.9, Math.max(0.05, pitch + e.movementY*0.004)); } });
 
 /* ============ 7. GAME LOOP ============ */
-const R = 0.4, SPEED = 2.2;                 // SPEED = chalne ki speed (m/s). Walking animation ke hisaab se rakhi hai; zyada karoge to pair phisalte dikhenge
+const R = 0.4;
 const clock = new THREE.Clock();
 function collide(pos){
   for (const c of colliders) {
@@ -471,35 +602,47 @@ function collide(pos){
     }
   }
 }
+let running = false, camY = 1.3;
 function tick(){
   const dt = Math.min(clock.getDelta(), 0.05);
   let ix = move.x, iz = move.z;                                  // input: x = right, z = back
+  const jm = Math.hypot(move.x, move.z);                         // joystick kitna dabaya (0..1)
   if (keys.KeyA || keys.ArrowLeft)  ix -= 1;
   if (keys.KeyD || keys.ArrowRight) ix += 1;
   if (keys.KeyW || keys.ArrowUp)    iz -= 1;
   if (keys.KeyS || keys.ArrowDown)  iz += 1;
   const len = Math.hypot(ix, iz);
-  if (len > 0.08) {
-    if (len > 1) { ix /= len; iz /= len; }
-    const sin = Math.sin(yaw), cos = Math.cos(yaw);              // camera ke hisaab se direction
-    const wx = ix*cos + iz*sin, wz = -ix*sin + iz*cos;
-    const spd = SPEED * Math.min(1, len);                        // joystick halka dabao = dheere chalo
-    player.position.x += wx * SPEED * dt;
-    player.position.z += wz * SPEED * dt;
-    collide(player.position);
-    const target = Math.atan2(wx, wz);                           // character us taraf ghoome
-    let diff = target - player.rotation.y;
-    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    player.rotation.y += diff * Math.min(1, dt*12);
-    play('walk');
-    if (actions.walk) actions.walk.setEffectiveTimeScale(Math.min(1.8, Math.max(0.5, spd / PLAYER_MODEL.walkRefSpeed)));   // pair zameen par sahi chalein
-  } else play('idle');
+  if (seat.state === 'in' || seat.state === 'out') seatUpdate(dt);
+  else if (seat.state === 'seated') { if (len > 0.5) startStand(); }           // joystick hilao to khade ho jao
+  if (seat.state === 'none') {
+    if (len > 0.08) {
+      if (len > 1) { ix /= len; iz /= len; }
+      running = !!(keys.ShiftLeft || keys.ShiftRight) || (running ? jm > 0.7 : jm > 0.85);
+      const spd = running ? RUN_SPEED : WALK_SPEED * Math.min(1, Math.max(len, 0.3) / 0.85);   // halka dabao = dheere chalo
+      const sin = Math.sin(yaw), cos = Math.cos(yaw);            // camera ke hisaab se direction
+      const wx = ix*cos + iz*sin, wz = -ix*sin + iz*cos, wl = Math.hypot(wx, wz) || 1;
+      player.position.x += wx / wl * spd * dt;
+      player.position.z += wz / wl * spd * dt;
+      collide(player.position);
+      const target = Math.atan2(wx, wz);                         // character us taraf ghoome
+      let diff = target - player.rotation.y;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      player.rotation.y += diff * Math.min(1, dt*12);
+      const want = running && actions.run ? 'run' : 'walk';
+      if (!jumping) play(want);
+      const ref = want === 'run' ? PLAYER_MODEL.runRefSpeed : PLAYER_MODEL.walkRefSpeed;
+      if (actions[want]) actions[want].setEffectiveTimeScale(Math.min(1.6, Math.max(0.5, spd / ref)));   // pair zameen par sahi chalein
+    } else { running = false; if (!jumping) play('idle'); }
+  }
   if (mixer) mixer.update(dt);
+  if (TV.on && TV.video) TV.video.volume = Math.min(1, Math.max(0.2, 1.15 - Math.hypot(player.position.x - TV.x, player.position.z - TV.z) / 6));   // door jao to awaaz dheemi
+  updateUI();
   if (clockSecond) { const n = new Date(); clockSecond.rotation.z = clockBase - (n.getSeconds() + n.getMilliseconds()/1000) / 60 * Math.PI * 2; }
   updateClock();
 
   // third-person camera
-  const dist = 3.4, tx = player.position.x, ty = 1.3, tz = player.position.z;
+  camY += ((seat.state === 'none' ? 1.3 : 1.05) - camY) * Math.min(1, dt*4);
+  const dist = 3.4, tx = player.position.x, ty = camY, tz = player.position.z;
   let cx = tx + Math.sin(yaw)*Math.cos(pitch)*dist;
   let cz = tz + Math.cos(yaw)*Math.cos(pitch)*dist;
   cx = Math.max(-ROOM.w/2+0.6, Math.min(ROOM.w/2-0.6, cx));     // camera room ke andar rahe
