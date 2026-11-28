@@ -46,7 +46,7 @@ scene.background = C(0x9fc4e8);
 scene.fog = new THREE.Fog(C(0x9fc4e8), 25, 60);
 const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 200);
 const renderer = new THREE.WebGLRenderer({ antialias:true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));   // 1.5 = smooth; 2 = sharp par slow
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.outputEncoding = THREE.sRGBEncoding;           // asli rang dikhane ke liye
@@ -68,9 +68,10 @@ if (THREE.RGBELoader) {
   new THREE.RGBELoader().setDataType(THREE.UnsignedByteType).load(HDRI.file + '?v=3', tex => {
     tex.mapping = THREE.EquirectangularReflectionMapping;
     const pm = new THREE.PMREMGenerator(renderer);
-    scene.environment = pm.fromEquirectangular(tex).texture;
-    pm.dispose();
-    if (HDRI.background) { scene.background = tex; scene.fog = null; }   // studio bhi dikhe
+    const envTex = pm.fromEquirectangular(tex).texture;
+    scene.environment = envTex;
+    pm.dispose(); tex.dispose();
+    if (HDRI.background) { scene.background = envTex; scene.fog = null; }   // studio bhi dikhe (halka tareeka)
     if (HDRI.hideWalls) wallMeshes.forEach(w => w.visible = false);       // collider rehta hai
     hdriState = 'OK'; setStatus();
   }, undefined, () => { hdriState = 'FAIL (file nahi mili)'; setStatus(); });
@@ -257,7 +258,8 @@ function tick(){
   camera.position.set(cx, ty + Math.sin(pitch)*dist, cz);
   camera.lookAt(tx, ty, tz);
 
-  renderer.render(scene, camera);
+  try { renderer.render(scene, camera); }
+  catch (e) { scene.background = C(0x9fc4e8); wallMeshes.forEach(w => w.visible = true); hdriState = 'render error, band kiya'; setStatus(); }
   requestAnimationFrame(tick);
 }
 function setStatus(){
