@@ -372,9 +372,18 @@ const failMsg = (what) => (e) => console.warn(what + ' load nahi hua:', e && e.m
   sg.addColorStop(0, '#3d83d4'); sg.addColorStop(0.28, '#7db4e8'); sg.addColorStop(0.47, '#cfe5f7'); sg.addColorStop(0.5, '#d6e9f8'); sg.addColorStop(1, '#d6e9f8');
   sx.fillStyle = sg; sx.fillRect(0,0,4,256);
   const skyTex = new THREE.CanvasTexture(sc); skyTex.encoding = THREE.sRGBEncoding;
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(150, 24, 16),
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(150, 64, 40),
     new THREE.MeshBasicMaterial({ map:skyTex, side:THREE.BackSide, fog:false, depthWrite:false, toneMapped:false }));
   sky.renderOrder = -1; scene.add(sky);
+  // HDRI aasmaan (horn-koppe_spring): hare maidan + door pahaadiyon wala asli aasmaan. File na mile to purana nakli aasmaan chalta rahega.
+  // sky_horn_koppe.jpg = us HDR ka tone-map kiya hua halka version (phone par HDR texture se zyada safe). SKY_HAZE = horizon ki dhundh ka rang (fog isi se milta hai)
+  const SKY_FILE = 'hdri/sky_horn_koppe.jpg', SKY_HAZE = 0xaebfd5, SKY_TURN = -0.066;   // SKY_TURN: sooraj ko scene ki roshni ki disha se milane ke liye
+  new THREE.TextureLoader().load(SKY_FILE + '?v=1', t => {
+    t.encoding = THREE.sRGBEncoding; t.anisotropy = Math.min(4, MAXANI);
+    sky.material.map = t; sky.material.needsUpdate = true; sky.rotation.y = SKY_TURN;
+    cloudGroup.visible = false;                                   // HDRI mein apne baadal hain
+    scene.fog.color.setHex(SKY_HAZE);                              // fog raw rang leta hai (encoding ke baad lagta hai), isliye C() nahi
+  }, undefined, () => console.warn('HDRI sky nahi mila, purana aasmaan'));
   {
     const cc = document.createElement('canvas'); cc.width = cc.height = 256; const cx = cc.getContext('2d');
     for (let i = 0; i < 16; i++) {
@@ -401,6 +410,32 @@ const failMsg = (what) => (e) => console.warn(what + ' load nahi hua:', e && e.m
   tl.load(GP + 'arm_1k.jpg', t => { gmat.roughnessMap = prep(t, false); gmat.needsUpdate = true; });   // arm ke green channel mein roughness
   const gg = new THREE.PlaneGeometry(300, 300, 120, 120); gg.rotateX(-Math.PI/2);
   { const gp = gg.attributes.position; for (let i = 0; i < gp.count; i++) gp.setY(i, -0.02 + terrainH(gp.getX(i), gp.getZ(i))); gg.computeVertexNormals(); }
+  /* ---- zameen ko HARA banao (HDRI ke maidan jaisa): baad ke BAHAR poori hari, andar thodi si ----
+     Texture ki chamak (luminance) wahi rehti hai, sirf rang bhoora -> hara hota hai. Bade patches mein halka upar-neeche rang bhi aata hai (asli maidan jaisa). */
+  const GROUND = { lush: 0x4e6a2a, inside: 0.35 };              // lush = hare ghaas ka rang | inside = baad ke andar kitna hara (0 = jaisa tha, 1 = poora hara)
+  {
+    const gp = gg.attributes.position, ag = new Float32Array(gp.count);
+    for (let i = 0; i < gp.count; i++) {
+      const dOut = Math.max(Math.abs(gp.getX(i)) - 9.5, gp.getZ(i) - 20, -12 - gp.getZ(i));   // baad ke rectangle se kitna bahar (meter)
+      ag[i] = GROUND.inside + (1 - GROUND.inside) * smooth01(-1, 9, dOut);
+    }
+    gg.setAttribute('aGreen', new THREE.BufferAttribute(ag, 1));
+  }
+  gmat.onBeforeCompile = sh => {
+    sh.uniforms.uLush = { value: C(GROUND.lush) }; sh.uniforms.uTexLum = { value: 0.1224 };   // 0.1224 = grass_ground_diff texture ki average chamak
+    sh.vertexShader = 'attribute float aGreen;\nvarying float vGreen;\nvarying vec2 vGP;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n vGreen = aGreen; vGP = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = 'uniform vec3 uLush;\nuniform float uTexLum;\nvarying float vGreen;\nvarying vec2 vGP;\n' +
+      `float gHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+       float gNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+         return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), f.x), f.y); }\n` +
+      sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        float gLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        float gPatch = gNoise(vGP * 0.07) * 0.6 + gNoise(vGP * 0.31) * 0.4;
+        vec3 lush = uLush * (gLum / uTexLum) * (0.8 + 0.4 * gPatch);
+        lush = mix(lush, lush * vec3(1.18, 1.05, 0.72), smoothstep(0.55, 0.85, gNoise(vGP * 0.045 + 7.0)) * 0.6);   // kahin kahin halka peela-hara
+        diffuseColor.rgb = mix(diffuseColor.rgb, lush, clamp(vGreen, 0.0, 1.0));`);
+  };
   const ground = new THREE.Mesh(gg, gmat); ground.receiveShadow = false; scene.add(ground);
 
   /* ---- patthar ka raasta: darwaze se aage tak ---- */
