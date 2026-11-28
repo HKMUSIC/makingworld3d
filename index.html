@@ -35,7 +35,7 @@
   check(); setInterval(check, 20000);
 })();
 </script>
-<title>3droom v4 clock</title>
+<title>3droom v5 din-raat</title>
 <style>
   html, body { margin:0; height:100%; overflow:hidden; background:#1b1a22; touch-action:none; user-select:none; -webkit-user-select:none; font-family:system-ui,sans-serif; }
   canvas { display:block; }
@@ -148,12 +148,14 @@ else if (THREE.RGBELoader) {
   }, undefined, err => { hdriState = 'FAIL: ' + ((err && (err.message || err.type)) || 'unknown'); setStatus(); });
 } else { hdriState = 'FAIL (RGBELoader nahi chala)'; }
 
-scene.add(new THREE.HemisphereLight(0xffffff, C(0x7a7a88), 0.3));
+const hemi = new THREE.HemisphereLight(0xffffff, C(0x7a7a88), 0.3); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 0.45);
 sun.position.set(6, 10, 5); sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left:-8, right:8, top:8, bottom:-8 });
 scene.add(sun);
+// DN = din-raat ki haalat (section 3c ise roz update karta hai)
+const DN = { sky:null, hazeDay:new THREE.Color(0xd6e9f8), blobs:[], k:1, lampK:0 };
 
 /* ============ 3. ROOM (floor, deewarein, window, door, ceiling, lights) ============ */
 const colliders = [];     // har collider = {minx,maxx,minz,maxz}
@@ -391,6 +393,7 @@ const failMsg = (what) => (e) => console.warn(what + ' load nahi hua:', e && e.m
   const sky = new THREE.Mesh(new THREE.SphereGeometry(150, 64, 40),
     new THREE.MeshBasicMaterial({ map:skyTex, side:THREE.BackSide, fog:false, depthWrite:false, toneMapped:false }));
   sky.renderOrder = -1; scene.add(sky);
+  DN.sky = sky; if (scene.fog) DN.hazeDay.copy(scene.fog.color);
   // HDRI aasmaan (horn-koppe_spring): hare maidan + door pahaadiyon wala asli aasmaan. File na mile to purana nakli aasmaan chalta rahega.
   // sky_horn_koppe.jpg = us HDR ka tone-map kiya hua halka version (phone par HDR texture se zyada safe). SKY_HAZE = horizon ki dhundh ka rang (fog isi se milta hai)
   const SKY_FILE = 'hdri/sky_horn_koppe.jpg', SKY_HAZE = 0xaebfd5, SKY_TURN = -0.066;   // SKY_TURN: sooraj ko scene ki roshni ki disha se milane ke liye
@@ -398,7 +401,7 @@ const failMsg = (what) => (e) => console.warn(what + ' load nahi hua:', e && e.m
     t.encoding = THREE.sRGBEncoding; t.anisotropy = Math.min(4, MAXANI);
     sky.material.map = t; sky.material.needsUpdate = true; sky.rotation.y = SKY_TURN;
     cloudGroup.visible = false;                                   // HDRI mein apne baadal hain
-    scene.fog.color.setHex(SKY_HAZE);                              // fog raw rang leta hai (encoding ke baad lagta hai), isliye C() nahi
+    scene.fog.color.setHex(SKY_HAZE); DN.hazeDay.setHex(SKY_HAZE);                              // fog raw rang leta hai (encoding ke baad lagta hai), isliye C() nahi
   }, undefined, () => console.warn('HDRI sky nahi mila, purana aasmaan'));
   {
     const cc = document.createElement('canvas'); cc.width = cc.height = 256; const cx = cc.getContext('2d');
@@ -483,7 +486,7 @@ const failMsg = (what) => (e) => console.warn(what + ' load nahi hua:', e && e.m
     boulderList.forEach(b => items.push({ x:b.x + 0.15, z:b.z - 0.1, y:0.02, s:3.0*b.s, yaw:0 }));
     const sg2 = new THREE.PlaneGeometry(1, 1); sg2.rotateX(-Math.PI/2);
     const sm = new THREE.MeshBasicMaterial({ map:new THREE.CanvasTexture(bc), transparent:true, opacity:0.55, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 });
-    makeInstances(sg2, sm, items).renderOrder = 1;
+    makeInstances(sg2, sm, items).renderOrder = 1; DN.blobs.push({ m:sm, o:0.55 });
   }
 
   /* ---- ped (bark texture + lehrate hue patton ke gole) ---- */
@@ -526,15 +529,64 @@ const failMsg = (what) => (e) => console.warn(what + ' load nahi hua:', e && e.m
     const a = i / 38 * Math.PI * 2 + rr(-0.08, 0.08), r = rr(27, 46);
     trees.push({ x:Math.sin(a)*r, z:Math.cos(a)*r, k:rr(1.3, 2.3) });
   }
+  /* ---- NAYE PED: Quiver tree + Searsia lucida. Har ped alag dikhta hai (kism, size, ghumaav, jhukaav, rang). Door ki kataar mein purane gole-patte wale ped bhi hain ---- */
+  const NEWTREES = { quiver:'models/quiver_tree/quiver_tree_02_1k.gltf', searsia:'models/searsia/searsia_lucida_1k.gltf', ringEvery: OUTSIDE.density < 1 ? 6 : 3 };   // ringEvery: door ki kataar mein har kitne ped mein se ek naya (kam = zyada naye, par phone par bhaari)
+  trees.forEach((t, i) => {
+    if (i < 16 || i % NEWTREES.ringEvery === 0) { t.sp = hash2(t.x * 1.3, t.z * 0.7 + 2) < 0.45 ? 'q' : 's'; t.v = Math.min(3, Math.floor(hash2(t.x * 0.7, t.z * 0.3 + 5) * 4)); }
+  });
+  const procTrees = trees.filter(t => !t.sp);
   const barkMat = new THREE.MeshStandardMaterial({ map:barkT, roughness:1 });
   const leafMat = new THREE.MeshStandardMaterial({ vertexColors:true, roughness:0.92 });
   addWind(leafMat, 0.06, 4.5);
-  makeInstances(trunkGeo, barkMat, trees.map(t => ({ x:t.x, z:t.z, s:t.k, yaw:rr(0, 6.28) })));
+  makeInstances(trunkGeo, barkMat, procTrees.map(t => ({ x:t.x, z:t.z, s:t.k, yaw:rr(0, 6.28) })));
   crowns.forEach((cg, vi) => {
-    const mine = trees.filter((t, i) => i % 3 === vi);
+    const mine = procTrees.filter((t, i) => i % 3 === vi);
     makeInstances(cg, leafMat, mine.map(t => ({ x:t.x, y:2.9*t.k, z:t.z, s:t.k*rr(0.95, 1.2), sy:rr(0.9, 1.1), yaw:rr(0, 6.28), tint:rr(0.8, 1.15), r:rr(0.92, 1.08) })));
   });
-  trees.forEach(t => { if (Math.abs(t.x) < 10 && t.z > HD) { const r = 0.32 * t.k; colliders.push({ minx:t.x - r, maxx:t.x + r, minz:t.z - r, maxz:t.z + r }); } });
+  trees.forEach(t => { if (Math.abs(t.x) < 10 && t.z > HD) { const r = t.sp === 'q' ? 0.3 * t.k : t.sp === 's' ? 0.38 * t.k : 0.32 * t.k; colliders.push({ minx:t.x - r, maxx:t.x + r, minz:t.z - r, maxz:t.z + r }); } });
+
+  {
+    const nt = trees.filter(t => t.sp);
+    let _s2 = 777; const r2 = (a, b) => a + ((_s2 = (_s2 * 16807) % 2147483647) / 2147483647) * (b - a);   // alag random (baaki layout na badle)
+    nt.forEach(t => { t.y = terrainH(t.x, t.z) - 0.04; });
+    // ped ke neeche chhaya (raat mein halki ho jati hai)
+    {
+      const bc = document.createElement('canvas'); bc.width = bc.height = 64; const bx = bc.getContext('2d'), bg = bx.createRadialGradient(32, 32, 2, 32, 32, 32);
+      bg.addColorStop(0, 'rgba(0,0,0,0.85)'); bg.addColorStop(0.55, 'rgba(0,0,0,0.4)'); bg.addColorStop(1, 'rgba(0,0,0,0)'); bx.fillStyle = bg; bx.fillRect(0, 0, 64, 64);
+      const sg = new THREE.PlaneGeometry(1, 1); sg.rotateX(-Math.PI / 2);
+      const sm = new THREE.MeshBasicMaterial({ map:new THREE.CanvasTexture(bc), transparent:true, opacity:0.5, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 });
+      makeInstances(sg, sm, nt.map(t => ({ x:t.x + 0.2, z:t.z - 0.1, y:t.y + 0.05, s:(t.sp === 'q' ? 3.4 : 3.8) * Math.min(t.k, 1.6), yaw:0 }))).renderOrder = 1; DN.blobs.push({ m:sm, o:0.5 });
+    }
+    // Quiver tree (ek hi mesh)
+    loadGltfP(NEWTREES.quiver).then(g => {
+      const m = meshesOf(g.scene)[0]; if (!m) throw new Error('quiver mesh nahi mili');
+      const mat = m.material; if (mat.map) mat.map.anisotropy = Math.min(4, MAXANI); addWind(mat, 0.012, 1.4);
+      const mine = nt.filter(t => t.sp === 'q'); if (!mine.length) return;
+      makeInstances(baseOn(m.geometry.clone(), -0.03), mat, mine.map(t => ({ x:t.x, y:t.y, z:t.z, s:Math.min(t.k, 1.6) * 2.2 * r2(0.85, 1.15), sy:r2(0.9, 1.2), yaw:r2(0, 6.28), tx:r2(-0.05, 0.05), tz:r2(-0.05, 0.05), tint:r2(0.85, 1.1), r:r2(0.94, 1.06) })));
+    }).catch(failMsg('Quiver tree'));
+    // Searsia lucida: 4 alag shakl (d, e, f, g), har ek mein tana + patte + tehniyan
+    Promise.all([loadGltfP(NEWTREES.searsia), loadTexP('models/searsia/textures/searsia_lucida_alpha_1k.png')]).then(([g, alpha]) => {
+      const nodes = g.scene.children.filter(n => meshesOf(n).length);
+      const SB = [2.3, 3.0, 3.8, 3.6];                                   // har shakl ka size-multiplier (chhoti shakl ko zyada bada)
+      const prepped = new Set();
+      nodes.forEach((node, vi) => {
+        const mine = nt.filter(t => t.sp === 's' && t.v % nodes.length === vi); if (!mine.length) return;
+        const inst = mine.map(t => ({ x:t.x, y:t.y, z:t.z, s:SB[vi % 4] * Math.min(t.k, 1.5) / 1.2 * r2(0.85, 1.15), sy:r2(0.85, 1.2), yaw:r2(0, 6.28), tx:r2(-0.04, 0.04), tz:r2(-0.04, 0.04), tint:r2(0.8, 1.15), r:r2(0.9, 1.1), b:r2(0.92, 1.08) }));
+        const parts = meshesOf(node), box = new THREE.Box3();
+        parts.forEach(p => { p.geometry.computeBoundingBox(); box.union(p.geometry.boundingBox); });
+        const ox = -(box.min.x + box.max.x) / 2, oy = -box.min.y - 0.03, oz = -(box.min.z + box.max.z) / 2;   // teeno hisse ek saath (alag-alag nahi), warna patte tane se hat jate
+        parts.forEach(p => {
+          const mat = p.material;
+          if (!prepped.has(mat)) {
+            prepped.add(mat);
+            if (/leaves|twigs/.test(mat.name)) { plantMaterial(p, alpha, 0.5); addWind(mat, 0.035, 1.4); }
+            else if (mat.map) mat.map.anisotropy = Math.min(4, MAXANI);
+          }
+          makeInstances(p.geometry.clone().translate(ox, oy, oz), mat, inst);
+        });
+      });
+    }).catch(failMsg('Searsia ped'));
+  }
 
   /* ---- lakdi ki baad (dono taraf + saamne, darwaze ke raaste par khuli) ---- */
   {
@@ -644,6 +696,204 @@ function updateDoor(dt){
 
 // ---- rug (sofa ke neeche) ----
 box(3.4, 0.02, 2.4, 0, 0.01, -0.6, plain(0x8f7761, 1), {cast:false});
+
+/* ============ 3c. DIN-RAAT + STREET LAMP + CHOOHE ============
+   Din-raat ghadi (phone/PC ka asli time) se chalta hai, bilkul wall clock ki tarah.
+   Test ke liye: URL ke aage ?hour=22 (raat 10 baje) ya ?hour=12 (dopahar). ?noday = band (hamesha din).
+   Upar-daayein kone ka button bhi time badalta hai: Live -> Din -> Shaam -> Raat -> Subah. */
+const DAYCFG = { sunrise: 6, sunset: 18, off: Q.has('noday') };       // sooraj nikalne / doobne ka time (ghanta)
+const TIME_STEPS = [null, 12, 18.5, 22, 5.5];                          // null = asli time
+let hourForce = Q.has('hour') && !isNaN(parseFloat(Q.get('hour'))) ? parseFloat(Q.get('hour')) : null;
+let timeStep = Math.max(0, TIME_STEPS.indexOf(hourForce));
+function nowHour(){ if (hourForce !== null) return hourForce; const d = new Date(); return d.getHours() + d.getMinutes()/60 + d.getSeconds()/3600; }
+
+const smoothS = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t*t*(3 - 2*t); };
+const _dnWhite = new THREE.Color(1, 1, 1), _dnC = new THREE.Color(), _dnD = new THREE.Vector3();
+const DN_SKY_NIGHT = new THREE.Color(0.014, 0.026, 0.07), DN_SKY_WARM = new THREE.Color(1.0, 0.62, 0.42);
+const DN_FOG_NIGHT = new THREE.Color(0.05, 0.075, 0.15),   DN_FOG_WARM = new THREE.Color(0.85, 0.55, 0.42);
+const DN_HEMI_DAY = C(0x7a7a88), DN_HEMI_NIGHT = new THREE.Color(0.05, 0.05, 0.09);
+const DN_SUN_LOW = new THREE.Color(1.0, 0.62, 0.38), DN_SUN_HIGH = new THREE.Color(1.0, 0.97, 0.92), DN_MOON = new THREE.Color(0.5, 0.6, 1.0);
+let _envT = 9, _envK = -1;
+
+/* ---- taare + chaand ---- */
+const nightSky = {};
+{
+  const N = 700, pos = new Float32Array(N*3), col = new Float32Array(N*3);
+  for (let i = 0; i < N; i++) {
+    const a = Math.random() * Math.PI * 2, y = 0.04 + Math.random() * 0.96, rxz = Math.sqrt(1 - y*y), b = 0.45 + Math.random() * 0.55;
+    pos.set([Math.cos(a)*rxz*140, y*140, Math.sin(a)*rxz*140], i*3); col.set([b, b, b * (0.9 + Math.random()*0.1)], i*3);
+  }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const stars = new THREE.Points(sg, new THREE.PointsMaterial({ size:2.2, sizeAttenuation:false, vertexColors:true, transparent:true, opacity:0, depthWrite:false, fog:false, toneMapped:false }));
+  stars.frustumCulled = false; stars.renderOrder = -0.5; stars.visible = false; scene.add(stars); nightSky.stars = stars;
+
+  const mc = document.createElement('canvas'); mc.width = mc.height = 128; const mx = mc.getContext('2d');
+  const gr = mx.createRadialGradient(64, 64, 10, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,248,225,0.55)'); gr.addColorStop(0.35, 'rgba(200,215,255,0.18)'); gr.addColorStop(1, 'rgba(180,200,255,0)');
+  mx.fillStyle = gr; mx.fillRect(0, 0, 128, 128);
+  mx.beginPath(); mx.arc(64, 64, 19, 0, 6.283); mx.fillStyle = '#f6f1df'; mx.fill();
+  mx.fillStyle = 'rgba(175,170,152,0.5)'; [[58,58,5],[71,66,4],[62,74,3.5],[72,55,2.5]].forEach(([x, y, r]) => { mx.beginPath(); mx.arc(x, y, r, 0, 6.283); mx.fill(); });
+  const mt = new THREE.CanvasTexture(mc); mt.encoding = THREE.sRGBEncoding;
+  const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map:mt, transparent:true, opacity:0, depthWrite:false, fog:false, toneMapped:false }));
+  moon.scale.set(24, 24, 1); moon.visible = false; scene.add(moon); nightSky.moon = moon;
+}
+
+/* ---- time ka button (upar daayein) ---- */
+const timeBtn = document.createElement('button');
+timeBtn.className = 'btn';
+Object.assign(timeBtn.style, { position:'fixed', right:'14px', top:'calc(14px + env(safe-area-inset-top,0px))', display:'flex', flexDirection:'column', whiteSpace:'pre', fontSize:'10px', lineHeight:'1.2' });
+document.body.appendChild(timeBtn);
+onTap(timeBtn, () => { timeStep = (timeStep + 1) % TIME_STEPS.length; hourForce = TIME_STEPS[timeStep]; _envT = 9; });
+let _timeTxt = '';
+
+function updateDayNight(dt){
+  if (DAYCFG.off) { DN.k = 1; DN.lampK = 0; return; }
+  const h = nowHour(), sr = DAYCFG.sunrise, ss = DAYCFG.sunset, dl = ss - sr;
+  let th;                                                              // sooraj ka kon: 0 = poorab (nikalna), PI/2 = dopahar, PI = paschim (doobna), phir neeche
+  if (h >= sr && h <= ss) th = (h - sr) / dl * Math.PI;
+  else { const hh = h > ss ? h : h + 24; th = Math.PI + (hh - ss) / (24 - dl) * Math.PI; }
+  const sn = Math.sin(th), cs = Math.cos(th), el = Math.abs(sn);
+  const dayK = smoothS(-0.10, 0.22, sn);                              // 0 = poori raat, 1 = poora din
+  const tw = Math.exp(-Math.pow(sn / 0.18, 2));                       // subah/shaam ki laali (sooraj kshitij ke paas)
+  DN.k = dayK; DN.lampK = 1 - smoothS(0.12, 0.55, dayK);
+
+  // sooraj ki roshni (din) ya chaand ki roshni (raat)
+  if (sn >= 0) {
+    _dnD.set(cs, sn, 0.35).normalize(); sun.position.copy(_dnD).multiplyScalar(14);
+    sun.intensity = 0.45 * smoothS(0, 0.3, el); sun.color.copy(DN_SUN_LOW).lerp(DN_SUN_HIGH, smoothS(0.05, 0.5, el));
+  } else {
+    _dnD.set(-cs, -sn, 0.35).normalize(); sun.position.copy(_dnD).multiplyScalar(14);
+    sun.intensity = 0.2 * smoothS(0, 0.3, el); sun.color.copy(DN_MOON);
+  }
+  hemi.intensity = 0.1 + 0.2 * dayK; hemi.color.copy(DN_SKY_NIGHT).setRGB(0.25, 0.32, 0.6).lerp(_dnWhite, dayK); hemi.groundColor.copy(DN_HEMI_NIGHT).lerp(DN_HEMI_DAY, dayK);
+  renderer.toneMappingExposure = HDRI.exposure * (1 + 0.3 * (1 - dayK));
+
+  // aasmaan + dhundh ka rang
+  if (DN.sky) { const c = DN.sky.material.color; c.copy(DN_SKY_NIGHT).lerp(_dnWhite, dayK).lerp(DN_SKY_WARM, tw * 0.55); }
+  if (scene.fog) scene.fog.color.copy(DN_FOG_NIGHT).lerp(DN.hazeDay, dayK).lerp(DN_FOG_WARM, tw * 0.4);
+  cloudGroup.children.forEach(sp => sp.material.color.setScalar(0.08 + 0.92 * dayK));
+  DN.blobs.forEach(b => { b.m.opacity = b.o * (0.25 + 0.75 * dayK); });
+
+  // taare + chaand
+  const nightA = 1 - smoothS(0, 0.5, dayK);
+  nightSky.stars.material.opacity = nightA; nightSky.stars.visible = nightA > 0.01; nightSky.stars.rotation.y = h / 24 * Math.PI * 2;
+  nightSky.moon.position.set(-cs, -sn, 0.35).normalize().multiplyScalar(130);
+  nightSky.moon.material.opacity = nightA; nightSky.moon.visible = nightA > 0.01 && sn < 0.05;
+
+  // PBR cheezon ki "aasmaan wali roshni" (HDRI) raat mein kam karo (kabhi-kabhi dobara, taaki baad mein load hue models bhi aa jayein)
+  const ek = 0.05 + 0.95 * dayK;
+  if (Math.abs(ek - _envK) > 0.008 || (_envT += dt) > 2) {
+    _envK = ek; _envT = 0;
+    scene.traverse(o => { const ms = o.material; if (!ms) return; (Array.isArray(ms) ? ms : [ms]).forEach(m => { if (m.isMeshStandardMaterial) m.envMapIntensity = ek; }); });
+  }
+
+  // button ka likha (icon + time)
+  const hh = Math.floor(h) % 24, mm = Math.floor((h - Math.floor(h)) * 60);
+  const txt = (dayK > 0.5 ? '\u2600\uFE0F' : '\uD83C\uDF19') + '\n' + String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0') + (hourForce !== null ? '*' : '');
+  if (txt !== _timeTxt) { _timeTxt = txt; timeBtn.textContent = txt; }
+}
+
+/* ---- street lamp (Poly Haven street_lamp_01): raasta ke dono taraf, raat mein jalte hain ---- */
+const LAMP_S = 0.85;                                                   // lamp ka size (model 3.87 m ka hai)
+const LAMPS = [ { x:PATH_X + 1.3, z:6.8 }, { x:PATH_X - 1.3, z:10.8 }, { x:PATH_X + 1.3, z:14.6 }, { x:PATH_X - 1.3, z:18.2 } ];
+const lampSys = { ready:false, bulb:null, glass:null, halos:[], pools:[], pos:[], lights:[] };
+LAMPS.forEach(L => colliders.push({ minx:L.x - 0.22, maxx:L.x + 0.22, minz:L.z - 0.22, maxz:L.z + 0.22 }));
+const glowTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,0.55)'); g.addColorStop(0.6, 'rgba(255,255,255,0.14)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+})();
+loadGltfP('models/street_lamp/street_lamp_01_1k.gltf').then(g => {
+  const mats = []; g.scene.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.push(m)); });
+  const bulb = mats.find(m => /bulb/.test(m.name)), glass = mats.find(m => /glass/.test(m.name));
+  if (bulb) { bulb.emissive = new THREE.Color(1.0, 0.8, 0.45); bulb.emissiveIntensity = 0; lampSys.bulb = bulb; }
+  if (glass) { glass.emissive = new THREE.Color(1.0, 0.7, 0.35); glass.emissiveIntensity = 0; glass.depthWrite = false; lampSys.glass = glass; }
+  const poolGeo = new THREE.PlaneGeometry(1, 1); poolGeo.rotateX(-Math.PI / 2);
+  LAMPS.forEach((L, i) => {
+    const o = g.scene.clone(true); o.position.set(L.x, 0, L.z); o.scale.setScalar(LAMP_S); o.rotation.y = i * 1.7; scene.add(o);
+    const bp = new THREE.Vector3(L.x, 3.27 * LAMP_S, L.z); lampSys.pos.push(bp);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffc880, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, fog:false, toneMapped:false, opacity:0 }));
+    halo.position.copy(bp); halo.scale.set(2.8, 2.8, 1); halo.visible = false; scene.add(halo); lampSys.halos.push(halo);
+    const pool = new THREE.Mesh(poolGeo, new THREE.MeshBasicMaterial({ map:glowTex, color:0xffb860, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, toneMapped:false, opacity:0, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 }));
+    pool.position.set(L.x, 0.03, L.z); pool.scale.set(6.4, 1, 6.4); pool.visible = false; scene.add(pool); lampSys.pools.push(pool);
+  });
+  for (let i = 0; i < 2; i++) { const pl = new THREE.PointLight(0xffc27a, 0, 9, 1.6); scene.add(pl); lampSys.lights.push(pl); }   // sirf 2 asli roshni (phone ke liye): player ke sabse paas wale 2 lamp
+  lampSys.ready = true;
+}).catch(failMsg('Street lamp'));
+function updateLamps(){
+  if (!lampSys.ready) return;
+  const k = DN.lampK, on = k > 0.01, t = performance.now() / 1000;
+  if (lampSys.bulb) lampSys.bulb.emissiveIntensity = 3 * k;
+  if (lampSys.glass) lampSys.glass.emissiveIntensity = 0.8 * k;
+  lampSys.halos.forEach((h, i) => { h.visible = on; h.material.opacity = 0.9 * k * (0.96 + 0.04 * Math.sin(t * 7 + i * 2)); });
+  lampSys.pools.forEach(p => { p.visible = on; p.material.opacity = 0.34 * k; });
+  const px = player.position.x, pz = player.position.z;
+  const order = lampSys.pos.map((p, i) => ({ i, d: Math.hypot(p.x - px, p.z - pz) })).sort((a, b) => a.d - b.d);
+  lampSys.lights.forEach((pl, j) => { const o = order[j]; if (!o) return; pl.position.copy(lampSys.pos[o.i]); pl.intensity = on ? 1.5 * k : 0; });
+}
+
+/* ---- choohe (street_rat): bagiche mein idhar se udhar bhaagte hain, player paas aaye to darr kar bhaag jaate hain ---- */
+const RATS = { count: Math.max(2, Math.round(7 * OUTSIDE.density)), scale: 2.8, run: [2.0, 3.1], flee: 4.2, fleeDist: 2.4 };   // scale: model bahut chhota hai (7 cm), isliye bada kiya
+const RAT_BOX = { x0:-8.7, x1:8.7, z0:-10.8, z1:19.2 };               // baad ke andar
+const ratList = []; let ratMesh = null;
+const _rm = new THREE.Matrix4(), _rq = new THREE.Quaternion(), _re = new THREE.Euler(), _rp = new THREE.Vector3(), _rs = new THREE.Vector3();
+const inHouse = (x, z) => Math.abs(x) < HW + T + 0.5 && Math.abs(z) < HD + T + 0.5;
+function ratClear(x0, z0, x1, z1){ for (let i = 1; i <= 10; i++) { const u = i / 10, x = x0 + (x1 - x0) * u, z = z0 + (z1 - z0) * u; if (inHouse(x, z) || groundH(x, z) > 0.3) return false; } return true; }
+function ratPick(r, away){
+  for (let i = 0; i < 14; i++) {
+    let x, z;
+    if (away) { const a = Math.atan2(r.x - player.position.x, r.z - player.position.z) + (Math.random() - 0.5) * 1.4, d = 4 + Math.random() * 5; x = r.x + Math.sin(a) * d; z = r.z + Math.cos(a) * d; }
+    else if (DN.lampK > 0.5 && Math.random() < 0.5) { const L = LAMPS[(Math.random() * LAMPS.length) | 0], a = Math.random() * 6.283, d = 0.7 + Math.random() * 2; x = L.x + Math.cos(a) * d; z = L.z + Math.sin(a) * d; }   // raat mein lamp ki roshni ke paas
+    else { x = RAT_BOX.x0 + Math.random() * (RAT_BOX.x1 - RAT_BOX.x0); z = RAT_BOX.z0 + Math.random() * (RAT_BOX.z1 - RAT_BOX.z0); }
+    x = Math.min(RAT_BOX.x1, Math.max(RAT_BOX.x0, x)); z = Math.min(RAT_BOX.z1, Math.max(RAT_BOX.z0, z));
+    if (!ratClear(r.x, r.z, x, z)) continue;
+    if (!away && Math.hypot(x - r.x, z - r.z) < 1.5) continue;
+    r.tx = x; r.tz = z; return true;
+  }
+  return false;
+}
+loadGltfP('models/street_rat/street_rat_1k.gltf').then(g => {
+  const m = meshesOf(g.scene)[0]; if (!m) throw new Error('rat mesh nahi mili');
+  const geo = m.geometry.clone(); geo.computeBoundingBox(); geo.translate(0, -geo.boundingBox.min.y, 0);   // pair zameen par (pivot body ke beech)
+  if (m.material.map) m.material.map.anisotropy = Math.min(4, MAXANI);
+  ratMesh = new THREE.InstancedMesh(geo, m.material, RATS.count); ratMesh.frustumCulled = false; scene.add(ratMesh);
+  for (let i = 0; i < RATS.count; i++) {
+    const r = { x:0, z:0, y:0, yaw:Math.random() * 6.283, tx:0, tz:0, spd:2.4, ph:Math.random() * 6, state:'idle', wait:Math.random() * 2, flee:false };
+    do { r.x = RAT_BOX.x0 + Math.random() * (RAT_BOX.x1 - RAT_BOX.x0); r.z = RAT_BOX.z0 + Math.random() * (RAT_BOX.z1 - RAT_BOX.z0); } while (inHouse(r.x, r.z) || groundH(r.x, r.z) > 0.3);
+    ratList.push(r);
+  }
+}).catch(failMsg('Chooha'));
+function updateRats(dt){
+  if (!ratMesh) return;
+  const px = player.position.x, pz = player.position.z, t = performance.now() / 1000;
+  ratList.forEach((r, i) => {
+    if (!r.flee && Math.hypot(r.x - px, r.z - pz) < RATS.fleeDist) {          // player paas aaya: darr kar bhaago
+      r.flee = true; r.spd = RATS.flee * (0.9 + Math.random() * 0.2);
+      if (ratPick(r, true)) r.state = 'run'; else { r.state = 'idle'; r.wait = 0.3; r.flee = false; }
+    }
+    let pitch = 0, roll = 0, bob = 0;
+    if (r.state === 'idle') {
+      r.wait -= dt; r.yaw += Math.sin(t * 1.7 + i * 3) * 0.5 * dt;             // ruka hua: idhar-udhar sungta hai
+      pitch = Math.sin(t * 8 + i) * 0.05 + 0.05; bob = 0;
+      if (r.wait <= 0) { r.spd = RATS.run[0] + Math.random() * (RATS.run[1] - RATS.run[0]); if (ratPick(r, false)) r.state = 'run'; else r.wait = 0.5; }
+    } else {
+      const dx = r.tx - r.x, dz = r.tz - r.z, d = Math.hypot(dx, dz);
+      if (d < 0.3) { r.state = 'idle'; r.flee = false; r.wait = 0.5 + Math.random() * 2.2; }
+      else {
+        const df = Math.atan2(Math.sin(Math.atan2(dx, dz) - r.yaw), Math.cos(Math.atan2(dx, dz) - r.yaw));
+        r.yaw += df * Math.min(1, dt * 12);
+        const f = Math.max(0.15, 1 - Math.abs(df) / 1.2), step = Math.min(d, r.spd * f * dt);
+        r.x += Math.sin(r.yaw) * step; r.z += Math.cos(r.yaw) * step;
+        r.ph += dt * (5 + r.spd * 4);
+        bob = Math.abs(Math.sin(r.ph)) * 0.012; pitch = Math.sin(r.ph * 2) * 0.05; roll = Math.sin(r.ph) * 0.06;
+      }
+    }
+    r.y += (groundH(r.x, r.z) - r.y) * Math.min(1, dt * 12);
+    _re.set(pitch, r.yaw, roll, 'YXZ'); _rq.setFromEuler(_re); _rp.set(r.x, r.y + bob, r.z); _rs.setScalar(RATS.scale);
+    _rm.compose(_rp, _rq, _rs); ratMesh.setMatrixAt(i, _rm);
+  });
+  ratMesh.instanceMatrix.needsUpdate = true;
+}
 
 /* ============ 4. GLB LOADER (fallback ke saath) ============ */
 // GLB ko ek target height mein fit karta hai aur pair zameen par rakhta hai.
@@ -1135,6 +1385,7 @@ function tick(){
   if (clockSecond) { const n = new Date(); clockSecond.rotation.z = clockBase - (n.getSeconds() + n.getMilliseconds()/1000) / 60 * Math.PI * 2; }
   updateClock();
   updateDoor(dt);
+  try { updateDayNight(dt); updateLamps(); updateRats(dt); } catch (e) { if (!window.__dnErr) { window.__dnErr = 1; console.warn('din-raat/lamp/chooha error:', e); } }   // error aaye to bhi game na ruke
   windU.value = performance.now() / 1000; cloudGroup.rotation.y += dt * 0.003;
 
   // third-person camera
