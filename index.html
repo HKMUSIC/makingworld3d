@@ -104,14 +104,14 @@ document.body.appendChild(renderer.domElement);
 renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); hdriState = 'GPU CRASH (context lost)'; setStatus(); });
 let hdriState = 'loading';
 if (!HDRI.enabled) hdriState = 'band (?nohdri)';
-else if (THREE.RGBELoader) {
+else if (false && THREE.RGBELoader) {
   new THREE.RGBELoader().setDataType(THREE.UnsignedByteType).load(HDRI.file + '?v=4', tex => {
     tex.mapping = THREE.EquirectangularReflectionMapping;
     const pm = new THREE.PMREMGenerator(renderer);
     scene.environment = pm.fromEquirectangular(tex).texture; pm.dispose(); tex.dispose();
     hdriState = 'OK'; setStatus();
   }, undefined, err => { hdriState = 'FAIL: ' + ((err && (err.message || err.type)) || 'unknown'); setStatus(); });
-} else hdriState = 'FAIL (RGBELoader nahi chala)';
+} else hdriState = THREE.RGBELoader ? 'sky-bands' : 'FAIL (RGBELoader nahi chala)';
 
 const hemi = new THREE.HemisphereLight(0xffffff, C(0x7a7a88), 0.3); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -249,31 +249,37 @@ const ROADS = [-24, 24], ROAD_W = 8, TOWN = 76;
 const TOWN_LAYOUT = { '1,0':'tower', '2,1':'hospital', '1,2':'mall', '1,1':'park' };   // baaki sab plot = ghar
 const terrainH = (x, z) => {
   const dx = Math.max(Math.abs(x) - 96, 0), dz = Math.max(-z - 96, 0), dd = Math.hypot(dx, dz);
-  let hill = smooth01(0, 70, dd) * (6 + 34 * fbm(x*0.012 + 7, z*0.012 + 3));
+  const m = smooth01(0, 100, dd), n1 = fbm(x*0.008 + 7, z*0.008 + 3), rg = 1 - Math.abs(2 * fbm(x*0.0055 + 31, z*0.0055 + 9) - 1);
+  let hill = m * (7 + 24*n1 + 62*rg*rg*smooth01(30, 190, dd));          // door ki ooonchi pahaadiyan (ridge) + chhoti ooonch-neech
   hill *= 1 - smooth01(88, 112, z);
   return hill - 4.2 * smooth01(104, 138, z);
 };
+const slopeAt = (x, z) => { const e = 2, a = terrainH(x + e, z) - terrainH(x - e, z), b = terrainH(x, z + e) - terrainH(x, z - e); return Math.hypot(a, b) / (2*e); };
+const townDist = (x, z) => Math.hypot(Math.max(Math.abs(x) - 92, 0), Math.max(-z - 92, 0));
 const windU = { value: 0 };
 const playerU = { value: new THREE.Vector3() };
 const softZones = [];
 const cloudGroup = new THREE.Group(); skyRig.add(cloudGroup);
 
-/* ---- zameen (ghaas + kinare par ret), samundar ---- */
+/* ---- zameen: ghaas + jungle ki zameen + patte + patthar (pahaad) + barf + kinare par ret; samundar ---- */
 {
   const gmat = new THREE.MeshStandardMaterial({ color:C(0x5f7f3a), roughness:1, metalness:0 });
-  const GP = 'models/ground/grass_ground_', TILEG = 3, REP = 760 / TILEG;
+  const GP = 'models/ground/grass_ground_', TILEG = 3, REP = 1000 / TILEG;
   const prep = (t, srgb) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(REP, REP); t.anisotropy = Math.min(8, MAXANI); if (srgb) t.encoding = THREE.sRGBEncoding; t.needsUpdate = true; return t; };
   texLoader.load(GP + 'diff_1k.jpg', t => { gmat.map = prep(t, true); gmat.color.set(0xffffff); gmat.needsUpdate = true; });
   texLoader.load(GP + 'nor_gl_1k.jpg', t => { gmat.normalMap = prep(t, false); gmat.needsUpdate = true; });
   texLoader.load(GP + 'arm_1k.jpg', t => { gmat.roughnessMap = prep(t, false); gmat.needsUpdate = true; });
-  const gg = new THREE.PlaneGeometry(760, 760, 240, 240); gg.rotateX(-Math.PI/2); gg.translate(0, 0, 130);
+  const tex2 = f => { const t = texLoader.load(f, undefined, undefined, failMsg(f)); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(4, MAXANI); return t; };
+  const tForest = tex2('models/terrain/forrest_ground_01_diff_1k.jpg'), tLeaves = tex2('models/terrain/forest_leaves_02_diffuse_1k.jpg'), tRock = tex2('models/terrain/rock_face_diff_1k.jpg');
+  const gg = new THREE.PlaneGeometry(1000, 1000, 300, 300); gg.rotateX(-Math.PI/2); gg.translate(0, 0, 130);
   const gp = gg.attributes.position, sand = new Float32Array(gp.count);
   for (let i = 0; i < gp.count; i++) { const x = gp.getX(i), z = gp.getZ(i); gp.setY(i, -0.04 + terrainH(x, z)); sand[i] = smooth01(97, 104, z); }
   gg.computeVertexNormals(); gg.setAttribute('aSand', new THREE.BufferAttribute(sand, 1));
   gmat.onBeforeCompile = sh => {
     sh.uniforms.uLush = { value: C(0x4e6a2a) }; sh.uniforms.uTexLum = { value: 0.1224 }; sh.uniforms.uSand = { value: C(0xc8b27c) };
-    sh.vertexShader = 'attribute float aSand;\nvarying float vSand;\nvarying vec2 vGP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSand = aSand; vGP = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    sh.fragmentShader = 'uniform vec3 uLush;\nuniform float uTexLum;\nuniform vec3 uSand;\nvarying float vSand;\nvarying vec2 vGP;\n' +
+    sh.uniforms.uForest = { value:tForest }; sh.uniforms.uLeaves = { value:tLeaves }; sh.uniforms.uRock = { value:tRock };
+    sh.vertexShader = 'attribute float aSand;\nvarying float vSand;\nvarying vec2 vGP;\nvarying vec3 vWN;\nvarying vec3 vWP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSand = aSand; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vGP = vWP.xz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = 'uniform vec3 uLush;\nuniform float uTexLum;\nuniform vec3 uSand;\nuniform sampler2D uForest;\nuniform sampler2D uLeaves;\nuniform sampler2D uRock;\nvarying float vSand;\nvarying vec2 vGP;\nvarying vec3 vWN;\nvarying vec3 vWP;\n' +
       `float gHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
        float gNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
          return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), f.x), f.y); }\n` +
@@ -283,7 +289,26 @@ const cloudGroup = new THREE.Group(); skyRig.add(cloudGroup);
         vec3 lush = uLush * (gLum / uTexLum) * (0.8 + 0.4 * gPatch);
         lush = mix(lush, lush * vec3(1.18, 1.05, 0.72), smoothstep(0.55, 0.85, gNoise(vGP * 0.045 + 7.0)) * 0.6);
         vec3 snd = uSand * (0.7 + 0.3 * clamp(gLum / uTexLum, 0.0, 2.0)) * (0.9 + 0.2 * gPatch);
-        diffuseColor.rgb = mix(lush, snd, clamp(vSand, 0.0, 1.0));`);
+        vec3 col = mix(lush, snd, clamp(vSand, 0.0, 1.0));
+        float slope = 1.0 - clamp(vWN.y, 0.0, 1.0), hgt = vWP.y;
+        float dtn = length(vec2(max(abs(vGP.x) - 92.0, 0.0), max(-vGP.y - 92.0, 0.0)));
+        float nA = gNoise(vGP * 0.022 + 3.0), nB = gNoise(vGP * 0.085 + 11.0), nC = gNoise(vGP * 0.4);
+        // jungle ki bhuri-kaali zameen (pahaadiyon ke neeche) + sookhe patte ke patch
+        float forestK = smoothstep(6.0, 60.0, dtn) * smoothstep(0.30, 0.62, nA + hgt * 0.004) * (1.0 - clamp(vSand, 0.0, 1.0));
+        vec3 fcol = pow(texture2D(uForest, vGP / 3.2).rgb, vec3(2.2));
+        vec3 lcol = pow(texture2D(uLeaves, vGP / 2.6).rgb, vec3(2.2));
+        col = mix(col, fcol * 0.95, forestK * 0.85);
+        col = mix(col, lcol * 0.9, smoothstep(0.5, 0.72, nB) * forestK * 0.8);
+        // pahaad ki chattan (triplanar, taaki khadi dhalaan par texture khinche na)
+        vec3 bw = pow(abs(vWN), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
+        vec3 rc = texture2D(uRock, vWP.zy / 7.0).rgb * bw.x + texture2D(uRock, vWP.xz / 7.0).rgb * bw.y + texture2D(uRock, vWP.xy / 7.0).rgb * bw.z;
+        rc = pow(rc, vec3(2.2)) * (0.85 + 0.3 * nC);
+        float rockK = clamp(smoothstep(0.24, 0.48, slope + (nB - 0.5) * 0.14) + smoothstep(34.0, 62.0, hgt) * 0.6, 0.0, 1.0) * smoothstep(8.0, 30.0, dtn + hgt);
+        col = mix(col, rc, rockK);
+        // ooonchi choti par barf
+        float snowK = smoothstep(58.0, 72.0, hgt + (nC - 0.5) * 6.0 + (nB - 0.5) * 10.0) * (1.0 - smoothstep(0.5, 0.8, slope));
+        col = mix(col, vec3(0.86, 0.9, 0.95), snowK);
+        diffuseColor.rgb = col;`);
   };
   const ground = new THREE.Mesh(gg, gmat); ground.receiveShadow = true; scene.add(ground);
   // samundar
@@ -818,7 +843,15 @@ const baseOn = (geo, lift = 0) => {                       // model ko x/z mein b
   const crowns = [makeCrown(1.3), makeCrown(5.7), makeCrown(9.1)];
 
   // hills par ped ka ghera + door ke patthar
-  for (let i = 0; i < 80; i++) { const a = rr(0, 6.283), r = rr(110, 200), x = Math.sin(a) * r * 1.1, z = Math.cos(a) * r - 10; if (z > 80) continue; trees.push({ x, z, k:rr(1.3, 2.3) }); }
+  {  // pahaadiyon aur jungle ke ped: dhalaan aur oonchai dekh kar (tree-line ~45m), jhund mein (noise), kuch bade kuch chhote
+    const want = Math.round(190 * OUTSIDE.density); let got = 0, g = 0;
+    while (got < want && g++ < want * 60) {
+      const x = rr(-340, 340), z = rr(-300, 82), td = townDist(x, z); if (td < 14) continue;
+      const h = terrainH(x, z), sl = slopeAt(x, z); if (h > 46 || sl > 0.62) continue;
+      if (fbm(x * 0.02 + 5, z * 0.02 + 2) < 0.34 - Math.min(0.1, td / 1500)) continue;         // jhund: khali jagah chhodo
+      trees.push({ x, z, k:rr(1.2, 2.9) * (1 - 0.35 * smooth01(25, 46, h)) }); got++;
+    }
+  }
   const BOULDERS = []; for (let i = 0; i < 16; i++) { const a = rr(0, 6.283), r = rr(105, 170), x = Math.sin(a) * r * 1.1, z = Math.cos(a) * r - 10; if (z > 80) continue; BOULDERS.push({ x, z, s:rr(1.6, 4.0), yaw:rr(0, 6.28) }); }
   for (let i = 0; i < 10; i++) BOULDERS.push({ x:-85 + i * 19 + rr(-4, 4), z:rr(99, 103), s:rr(0.6, 1.3), yaw:rr(0, 6.28) });
   trees.forEach(t => { t.y = Math.max(0, terrainH(t.x, t.z)) - 0.04; if (!t.force && !t.sp) { } });
@@ -887,6 +920,77 @@ const baseOn = (geo, lift = 0) => {                       // model ko x/z mein b
     makeInstances(baseOn(m.geometry.clone(), -0.05), m.material, BOULDERS.map(b => ({ x:b.x, y:Math.max(0, terrainH(b.x, b.z)) - 0.05, z:b.z, s:b.s, sy:rr(0.8, 1.1), yaw:b.yaw, tint:rr(0.85, 1.1) })));
   }).catch(failMsg('Patthar'));
 }
+
+/* ============ 8b. PAHAAD, CHATTAN, PATTHAR, MOSS (alag-alag model aur shades) ============ */
+const farGroups = [];                                   // door ke hisse tab hi dikhte hain jab paas ya saamne hon
+function makeChunked(geo, mat, items, far, CH = 110){
+  const buckets = new Map();
+  items.forEach(it => { const k = Math.floor(it.x / CH) + ',' + Math.floor(it.z / CH); if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(it); });
+  buckets.forEach(list => {
+    const cx = list.reduce((a, b) => a + b.x, 0) / list.length, cz = list.reduce((a, b) => a + b.z, 0) / list.length;
+    let r = 20; list.forEach(it => { r = Math.max(r, Math.hypot(it.x - cx, it.z - cz) + 25); });
+    const im = makeInstances(geo, mat, list); scene.remove(im);
+    const g = new THREE.Group(); g.add(im); scene.add(g); farGroups.push({ g, x:cx, z:cz, r, far });
+  });
+}
+const _fwd = new THREE.Vector3();
+function updateFarGroups(){
+  camera.getWorldDirection(_fwd); const cx = camera.position.x, cz = camera.position.z;
+  for (const f of farGroups) {
+    const dx = f.x - cx, dz = f.z - cz, d = Math.hypot(dx, dz); let vis = d < f.far + f.r;
+    if (vis && d > f.r) vis = (dx * _fwd.x + dz * _fwd.z) / d > -0.2 - 0.9 * f.r / d;
+    f.g.visible = vis;
+  }
+}
+function scatterPts(n, test){ const out = []; let g = 0; while (out.length < n && g++ < n * 80) { const x = rr(-330, 330), z = rr(-290, 104), p = test(x, z); if (p) out.push(p); } return out; }
+function loadVariants(url){                               // ek file mein kai alag patthar -> har mesh ek variant (neeche zameen par, beech mein)
+  return loadGltfP(url).then(g => { g.scene.updateMatrixWorld(true); const out = [];
+    g.scene.traverse(o => { if (!o.isMesh) return; const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld); geo.computeBoundingBox(); const b = geo.boundingBox;
+      geo.translate(-(b.min.x + b.max.x)/2, -b.min.y, -(b.min.z + b.max.z)/2); o.material.side = THREE.FrontSide; if (o.material.map) o.material.map.anisotropy = Math.min(4, MAXANI); out.push({ geo, mat:o.material, h:b.max.y - b.min.y }); });
+    return out; });
+}
+const rockSpots = [];                                    // bade patthar ke paas moss lagane ke liye
+{
+  const D = OUTSIDE.density, inTownBox = (x, z) => Math.abs(x) < 84 && z > -84 && z < 80;
+  const place = (variants, pts, sMin, sMax, bury, far, extra) => {
+    if (!variants.length) return;
+    variants.forEach((v, vi) => {
+      const mine = pts.filter((p, i) => i % variants.length === vi).map(p => { const s = rr(sMin, sMax); return { x:p.x, z:p.z, y:terrainH(p.x, p.z) - bury * s * v.h * 0.5, s, sy:rr(0.8, 1.25), yaw:rr(0, 6.28), tx:rr(-0.08, 0.08), tz:rr(-0.08, 0.08), tint:rr(0.72, 1.12), r:rr(0.94, 1.08), b:rr(0.92, 1.06) }; });
+      if (mine.length) makeChunked(v.geo, v.mat, mine, far);
+    });
+  };
+  // 1) bade boulder: pahaadiyon par bikhre (2 naye models)
+  Promise.all(['models/rocks/boulder_03.gltf', 'models/rocks/boulder_05.gltf'].map(loadVariants)).then(r => {
+    const vs = [].concat(...r);
+    const pts = scatterPts(Math.round(70 * D), (x, z) => { const td = townDist(x, z); if (td < 22 || inTownBox(x, z)) return null; const sl = slopeAt(x, z); if (sl > 1.1) return null; return { x, z }; });
+    place(vs, pts, 2.2, 7.5, 0.25, 520); pts.forEach(p => rockSpots.push(p));
+  }).catch(failMsg('boulder 03/05'));
+  // 2) chattan ki deewarein (cliff): khadi dhalaanon par
+  loadVariants('models/rocks/rock_face.gltf').then(vs => {
+    const pts = scatterPts(Math.round(26 * D), (x, z) => { const td = townDist(x, z); if (td < 45 || inTownBox(x, z)) return null; return slopeAt(x, z) > 0.5 ? { x, z } : null; });
+    place(vs, pts, 4.5, 12, 0.35, 620);
+  }).catch(failMsg('rock_face'));
+  // 3) patthar ke jhund + chhote patthar: town ke kinare, jungle, kinare par ret
+  loadVariants('models/rocks/rocks_01.gltf').then(vs => {
+    const pts = scatterPts(Math.round(110 * D), (x, z) => { const td = townDist(x, z); if (inTownBox(x, z) || td < 6) return null; return slopeAt(x, z) < 0.8 ? { x, z } : null; });
+    place(vs, pts, 1.1, 3.2, 0.1, 300); pts.forEach(p => rockSpots.push(p));
+  }).catch(failMsg('rocks_01'));
+  loadVariants('models/rocks/stones_01.gltf').then(vs => {
+    const pts = scatterPts(Math.round(220 * D), (x, z) => { if (inTownBox(x, z)) return null; if (townDist(x, z) > 90 && Math.random() < 0.7) return null; return slopeAt(x, z) < 0.7 ? { x, z } : null; });
+    for (let i = 0; i < Math.round(40 * D); i++) pts.push({ x:rr(-92, 92), z:rr(97, 106) });          // kinare par kankad
+    place(vs, pts, 0.8, 2.0, 0.05, 220);
+  }).catch(failMsg('stones_01'));
+  // 4) moss: patthar aur jungle mein hare-hare gucche
+  Promise.all([loadGltfP('models/moss/moss_01_1k.gltf'), loadTexP('models/moss/moss_01_alpha_1k.png')]).then(([g, alpha]) => {
+    const all = meshesOf(g.scene); if (!all.length) throw new Error('moss mesh nahi mili');
+    const mat = plantMaterial(all[0], alpha, 0.45); all.forEach(m => { m.material = mat; });
+    const spots = [];
+    rockSpots.forEach(p => { for (let k = 0; k < 3; k++) spots.push({ x:p.x + rr(-4, 4), z:p.z + rr(-4, 4) }); });
+    scatterPts(Math.round(160 * D), (x, z) => { const td = townDist(x, z); return td > 20 && td < 150 && !inTownBox(x, z) && fbm(x * 0.02, z * 0.02 + 9) > 0.5 && slopeAt(x, z) < 0.7 ? { x, z } : null; }).forEach(p => spots.push(p));
+    const per = Math.max(1, all.length);
+    all.forEach((m, vi) => { const mine = spots.filter((p, i) => i % per === vi).slice(0, Math.round(90 * D) + 40).map(p => ({ x:p.x, z:p.z, y:terrainH(p.x, p.z) - 0.03, s:rr(1.2, 3.0), yaw:rr(0, 6.28), tint:rr(0.7, 1.1), r:rr(0.92, 1.06) })); if (mine.length) makeChunked(baseOn(m.geometry.clone(), -0.02), mat, mine, 200); });
+  }).catch(failMsg('moss'));
+}
 const vegSlow = (x, z) => { let m = 1; for (const s of softZones) { const d = Math.hypot(x - s.x, z - s.z); if (d < s.r) m = Math.min(m, 1 - 0.35 * (1 - d / s.r)); } return m; };
 
 /* ============ 9. AASMAAN ============ */
@@ -904,15 +1008,51 @@ const vegSlow = (x, z) => { let m = 1; for (const s of softZones) { const d = Ma
     new THREE.MeshBasicMaterial({ map:skyTex, side:THREE.BackSide, fog:false, depthWrite:false, toneMapped:false }));
   sky.renderOrder = -1; skyRig.add(sky);
   DN.sky = sky; if (scene.fog) DN.hazeDay.copy(scene.fog.color);
-  // HDRI aasmaan (horn-koppe_spring): hare maidan + door pahaadiyon wala asli aasmaan. File na mile to purana nakli aasmaan chalta rahega.
-  // sky_horn_koppe.jpg = us HDR ka tone-map kiya hua halka version (phone par HDR texture se zyada safe). SKY_HAZE = horizon ki dhundh ka rang (fog isi se milta hai)
-  const SKY_FILE = 'hdri/sky_horn_koppe.jpg', SKY_HAZE = 0xaebfd5, SKY_TURN = -0.066;   // SKY_TURN: sooraj ko scene ki roshni ki disha se milane ke liye
-  new THREE.TextureLoader().load(SKY_FILE + '?v=1', t => {
-    t.encoding = THREE.sRGBEncoding; t.anisotropy = Math.min(4, MAXANI);
-    sky.material.map = t; sky.material.needsUpdate = true; sky.rotation.y = SKY_TURN;
-    cloudGroup.visible = false;                                   // HDRI mein apne baadal hain
-    scene.fog.color.setHex(SKY_HAZE); DN.hazeDay.setHex(SKY_HAZE);                              // fog raw rang leta hai (encoding ke baad lagta hai), isliye C() nahi
-  }, undefined, () => console.warn('HDRI sky nahi mila, purana aasmaan'));
+  // 3 HDRI aasmaan: sooraj ki oonchai ke hisaab se badalte hain (neeche sooraj = low, beech = mid, sar par = high). Sooraj ki tikki hata di gayi hai
+  // (asli sooraj game ki light hai). Har band ka apna halka lighting-HDR (env_*.hdr) bhi hai. Kuch na mile to purana sky_horn_koppe.jpg chalega.
+  const BANDS = [
+    { sky:'hdri/sky_low.jpg',  env:'hdri/env_low.hdr',  haze:0x819db4 },
+    { sky:'hdri/sky_mid.jpg',  env:'hdri/env_mid.hdr',  haze:0x6f8fa6 },
+    { sky:'hdri/sky_high.jpg', env:'hdri/env_high.hdr', haze:0x5a7a90 },
+  ];
+  const B = DN.band = { cur:-1, tgt:-1, fade:1, tex:[null, null, null], env:[null, null, null], want:0 };
+  const sky2 = new THREE.Mesh(sky.geometry, new THREE.MeshBasicMaterial({ side:THREE.BackSide, fog:false, depthWrite:false, transparent:true, opacity:0, toneMapped:false }));
+  sky2.material.color = sky.material.color; sky2.scale.setScalar(0.995); sky2.renderOrder = -0.9; sky2.visible = false; skyRig.add(sky2);
+  const hazeTarget = new THREE.Color(BANDS[0].haze);
+  const applyBand = (i, instant) => {
+    if (!B.tex[i]) return;
+    scene.environment = B.env[i] || scene.environment; hazeTarget.setHex(BANDS[i].haze);
+    if (instant || B.cur < 0) { sky.material.map = B.tex[i]; sky.material.needsUpdate = true; B.cur = i; B.tgt = -1; B.fade = 1; sky2.visible = false; DN.hazeDay.copy(hazeTarget); cloudGroup.visible = i !== 1; return; }
+    sky2.material.map = B.tex[i]; sky2.material.needsUpdate = true; sky2.material.opacity = 0; sky2.visible = true; B.tgt = i; B.fade = 0;
+  };
+  BANDS.forEach((b, i) => {
+    texLoader.load(b.sky + '?v=1', t => { t.encoding = THREE.sRGBEncoding; t.anisotropy = Math.min(4, MAXANI); B.tex[i] = t; if (B.cur < 0 && i === B.want) applyBand(i, true); }, undefined, () => { console.warn('sky band nahi mila', b.sky); if (!B.legacy) { B.legacy = 1; legacySky(); } });
+    if (THREE.RGBELoader) new THREE.RGBELoader().setDataType(THREE.UnsignedByteType).load(b.env + '?v=1', tex => {
+      tex.mapping = THREE.EquirectangularReflectionMapping; const pm = new THREE.PMREMGenerator(renderer); B.env[i] = pm.fromEquirectangular(tex).texture; pm.dispose(); tex.dispose();
+      if (B.cur === i) scene.environment = B.env[i];
+    }, undefined, () => console.warn('env band nahi mila', b.env));
+  });
+  DN.updateBand = (dt, el) => {
+    if (B.legacy) return;
+    const cur = B.tgt >= 0 ? B.tgt : B.cur;
+    let want = cur < 0 ? 0 : cur;
+    if (el < 0.30) want = 0; else if (el > 0.36 && el < 0.68) want = 1; else if (el > 0.74) want = 2; else if (cur < 0) want = 1;
+    B.want = want;
+    if (cur >= 0 && want !== cur && B.tex[want] && B.fade >= 1) applyBand(want, false);
+    if (B.tgt >= 0 && B.fade < 1) {
+      B.fade = Math.min(1, B.fade + dt / 3); sky2.material.opacity = B.fade * B.fade * (3 - 2 * B.fade);
+      if (B.fade >= 1) { sky.material.map = B.tex[B.tgt]; sky.material.needsUpdate = true; B.cur = B.tgt; B.tgt = -1; sky2.visible = false; cloudGroup.visible = B.cur !== 1; }
+    }
+    DN.hazeDay.lerp(hazeTarget, Math.min(1, dt * 0.7));
+  };
+  function legacySky(){
+    const SKY_FILE = 'hdri/sky_horn_koppe.jpg', SKY_HAZE = 0xaebfd5, SKY_TURN = -0.066;
+    new THREE.TextureLoader().load(SKY_FILE + '?v=1', t => {
+      t.encoding = THREE.sRGBEncoding; t.anisotropy = Math.min(4, MAXANI);
+      sky.material.map = t; sky.material.needsUpdate = true; sky.rotation.y = SKY_TURN; cloudGroup.visible = false;
+      scene.fog.color.setHex(SKY_HAZE); DN.hazeDay.setHex(SKY_HAZE);
+    }, undefined, () => console.warn('HDRI sky nahi mila, purana aasmaan'));
+  }
   {
     const cc = document.createElement('canvas'); cc.width = cc.height = 256; const cx = cc.getContext('2d');
     for (let i = 0; i < 16; i++) {
@@ -1003,6 +1143,7 @@ function updateDayNight(dt){
   renderer.toneMappingExposure = HDRI.exposure * (1 + 0.3 * (1 - dayK));
 
   // aasmaan + dhundh ka rang
+  if (DN.updateBand) DN.updateBand(dt, sn >= 0 ? el : 0);
   if (DN.sky) { const c = DN.sky.material.color; c.copy(DN_SKY_NIGHT).lerp(_dnWhite, dayK).lerp(DN_SKY_WARM, tw * 0.55); }
   if (scene.fog) scene.fog.color.copy(DN_FOG_NIGHT).lerp(DN.hazeDay, dayK).lerp(DN_FOG_WARM, tw * 0.4);
   cloudGroup.children.forEach(sp => sp.material.color.setScalar(0.08 + 0.92 * dayK));
@@ -1487,7 +1628,7 @@ function tick(){
   if (mixer) mixer.update(dt);
   if (Q.has('debug') && window.__avatar && (dbgT += dt) > 0.5) { dbgT = 0; dbgInfo = ` | anim=${current} pos=${player.position.x.toFixed(1)},${player.position.z.toFixed(1)}`; setStatus(); }
   if (TV.on && TV.video && TV.cur) TV.video.volume = Math.min(1, Math.max(0.2, 1.15 - Math.hypot(player.position.x - TV.cur.x, player.position.z - TV.cur.z) / 6));
-  updateUI(); updateClock(); updateDoors(dt); updateFurnCull(); updateRoomLights();
+  updateUI(); updateClock(); updateDoors(dt); updateFurnCull(); updateRoomLights(); updateFarGroups();
   try { updateDayNight(dt); updateLamps(); updateRats(dt); } catch (e) { if (!window.__dnErr) { window.__dnErr = 1; console.warn('din-raat/lamp/chooha error:', e); } }
   windU.value = performance.now() / 1000; cloudGroup.rotation.y += dt * 0.003;
   if (window.__sea) window.__sea.position.y = -0.85 + Math.sin(windU.value * 0.7) * 0.04;
