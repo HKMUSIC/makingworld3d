@@ -69,6 +69,7 @@ const HDRI = { file: 'hdri/brown_photostudio_02_1k.hdr', exposure: 1.0, enabled:
 var dbgT = 0, dbgInfo = '';
 const PLAYER_MODEL = {
   avatarAnims: 'models/character/avatar_anims.json',
+  avatarAnimsExtra: 'models/character/avatar_anims_extra.json',
   avatar: 'models/character/avatar.fbx',
   idle: 'models/character/Idle.fbx', walk: 'models/character/Walking.fbx', run: 'models/character/Running.fbx',
   jump: 'models/character/Jump.fbx', sit: 'models/character/Sitting_Rubbing_Arm.fbx',
@@ -227,6 +228,16 @@ class MB {
   }
   top(x0, y, z0, x1, z1){ if (x1 - x0 < 1e-4 || z1 - z0 < 1e-4) return; const U = this.tu; this.f([[x0,y,z1],[x1,y,z1],[x1,y,z0],[x0,y,z0]], [0,1,0], p => [p[0]/U, p[2]/U]); }
   under(x0, y, z0, x1, z1){ if (x1 - x0 < 1e-4 || z1 - z0 < 1e-4) return; const U = this.tu; this.f([[x0,y,z0],[x1,y,z0],[x1,y,z1],[x0,y,z1]], [0,-1,0], p => [p[0]/U, p[2]/U]); }
+  cyl(cx, cz, r, y0, y1, seg = 12, cap = true, r1){            // seedha khadi belan (r1 = upar ka radius, na do to barabar)
+    const b0 = this.p.length / 3, rt = r1 === undefined ? r : r1;
+    for (let k = 0; k <= seg; k++) { const a = k / seg * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), u = k / seg * Math.PI * 2 * r / this.tu;
+      this.p.push(cx + c * r, y0, cz + s * r); this.n.push(c, 0, s); this.u.push(u, y0 / this.tv);
+      this.p.push(cx + c * rt, y1, cz + s * rt); this.n.push(c, 0, s); this.u.push(u, y1 / this.tv); }
+    for (let k = 0; k < seg; k++) { const a = b0 + k * 2; this.i.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    if (cap) { const c0 = this.p.length / 3; this.p.push(cx, y1, cz); this.n.push(0, 1, 0); this.u.push(0, 0);
+      for (let k = 0; k <= seg; k++) { const a = k / seg * Math.PI * 2; this.p.push(cx + Math.cos(a) * rt, y1, cz + Math.sin(a) * rt); this.n.push(0, 1, 0); this.u.push(Math.cos(a) * rt / this.tu, Math.sin(a) * rt / this.tu); }
+      for (let k = 0; k < seg; k++) this.i.push(c0, c0 + 2 + k, c0 + 1 + k); }
+  }
   mesh(mat, cast = true, recv = true){
     if (!this.p.length) return null;
     const g = new THREE.BufferGeometry();
@@ -234,14 +245,34 @@ class MB {
     g.setIndex(this.i); const m = new THREE.Mesh(g, mat); m.castShadow = cast; m.receiveShadow = recv; scene.add(m); return m;
   }
 }
+
+/* ---- Poly Haven tiling textures (models/tex/) : ek baar load, sab materials mein share ---- */
+const TEXC = {};
+function getTex(file, srgb){
+  if (TEXC[file]) return TEXC[file];
+  const t = texLoader.load(file, undefined, undefined, failMsg(file)); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, MAXANI); if (srgb) t.encoding = THREE.sRGBEncoding;
+  return (TEXC[file] = t);
+}
+function pbr2(name, o = {}){
+  const m = new THREE.MeshStandardMaterial({ color:o.tint !== undefined ? C(o.tint) : 0xffffff, roughness:o.rough !== undefined ? o.rough : 0.85, metalness:o.metal || 0 });
+  m.map = getTex('models/tex/' + name + '_diff.jpg', true); m.normalMap = getTex('models/tex/' + name + '_nor.jpg', false);
+  if (o.ns !== undefined) m.normalScale.set(o.ns, o.ns);
+  if (o.po) { m.polygonOffset = true; m.polygonOffsetFactor = -o.po; m.polygonOffsetUnits = -o.po; }
+  return m;
+}
 // saari shehar ki static cheezein: har material ka ek MB
+const NPAL = 4;
 const G = {
   brick: BRICK_MATS.map(() => new MB(2.0)),
-  wood: new MB(1.5), ceil: new MB(4), tile: new MB(2), path: new MB(3.4), pave: new MB(3), road: new MB(8), dash: new MB(1),
-  frame: new MB(1), glass: new MB(1), bulb: new MB(1), trim: new MB(1), stone: new MB(2),
+  wood: new MB(1.5), floor: new MB(1.6), ceil: new MB(4), tile: new MB(1.0), path: new MB(3.4), pave: new MB(1.6), road: new MB(6), dash: new MB(1), curb: new MB(1),
+  frame: new MB(1), glass: new MB(1), bulb: new MB(1), trim: new MB(1), stone: new MB(2), conc1: new MB(3), conc2: new MB(3), anti: new MB(1.4), rubber: new MB(2),
+  lin: Array.from({ length:NPAL }, () => new MB(2)),
   roof: [new MB(2), new MB(2), new MB(2)],
-  fac: { tower: new MB(4, 4), hospital: new MB(4, 3.5), mall: new MB(4, 3.5) },
+  fac: { tower: new MB(3), hospital: new MB(2), mall: new MB(2) },
+  linB: { tower: new MB(3), hospital: new MB(2), mall: new MB(2) },
 };
+const PM = {};                                           // procedural furniture: material-key -> MB
+const pm = (k, t) => PM[k] || (PM[k] = new MB(t || 1));
 
 /* ============ 4. SHEHAR KA NAKSHA ============ */
 const SPANS = [[-72,-28],[-20,20],[28,72]];      // plot ki chaudai (x aur z dono ke liye)
@@ -317,52 +348,92 @@ const cloudGroup = new THREE.Group(); skyRig.add(cloudGroup);
   window.__sea.position.y = -0.85; scene.add(window.__sea);
 }
 
-/* ---- sadak + lane ke nishaan + footpath ---- */
+/* ---- sadak (clean asphalt) + zebra crossing + kinaare ki patti + footpath (anti-skid tiles) ---- */
+const streetProps = [];                 // gaadi / bench / light ke liye baad mein
 {
-  const Y = 0.02;
+  const Y = 0.02, E = ROAD_W / 2;
   ROADS.forEach(L => {
-    G.road.top(-TOWN, Y, L - ROAD_W/2, TOWN, L + ROAD_W/2);                                   // purab-paschim sadak
-    SPANS.forEach(([a, b]) => G.road.top(L - ROAD_W/2, Y, a === -72 ? -TOWN : a, L + ROAD_W/2, b === 72 ? TOWN : b));   // uttar-dakshin sadak (chauraha chhod kar)
-    for (let p = -TOWN + 2; p < TOWN - 3; p += 6) {                                            // beech ki safed dashed line
-      if (ROADS.some(R => Math.abs(p + 1.5 - R) < ROAD_W/2 + 1.6)) continue;
-      G.dash.top(p, 0.03, L - 0.08, p + 3, L + 0.08);
-      G.dash.top(L - 0.08, 0.03, p, L + 0.08, p + 3);
+    G.road.top(-TOWN, Y, L - E, TOWN, L + E);
+    SPANS.forEach(([a, b]) => G.road.top(L - E, Y, a === -72 ? -TOWN : a, L + E, b === 72 ? TOWN : b));
+    for (let p = -TOWN + 2; p < TOWN - 3; p += 6) {
+      if (ROADS.some(R => Math.abs(p + 1.5 - R) < E + 1.6)) continue;
+      G.dash.top(p, 0.03, L - 0.09, p + 3, L + 0.09); G.dash.top(L - 0.09, 0.03, p, L + 0.09, p + 3);
     }
+    // sadak ke kinaare ki lagatar safed line
+    for (const s of [-1, 1]) { const o = L + s * (E - 0.35);
+      G.dash.top(-TOWN, 0.03, o - 0.07, TOWN, o + 0.07); G.dash.top(o - 0.07, 0.03, -TOWN, o + 0.07, TOWN); }
   });
-  // plot ke kinare footpath (2m); bade imaarat wale plot mein poora pad
+  // chauraha par zebra crossing (4 taraf)
+  ROADS.forEach(Lx => ROADS.forEach(Lz => {
+    for (const s of [-1, 1]) {
+      for (let k = -3; k <= 3; k++) { const o = k * 1.0;
+        G.dash.top(Lx + o - 0.32, 0.031, Lz + s * (E + 0.9) - 0.9, Lx + o + 0.32, Lz + s * (E + 0.9) + 0.9);    // z-disha mein paar karne wali
+        G.dash.top(Lx + s * (E + 0.9) - 0.9, 0.031, Lz + o - 0.32, Lx + s * (E + 0.9) + 0.9, Lz + o + 0.32); }
+    }
+  }));
+  // footpath: plot ke kinare 2 m, kinara patti (curb) gehre rang ki
   SPANS.forEach(([x0, x1], ix) => SPANS.forEach(([z0, z1], iz) => {
     const kind = TOWN_LAYOUT[ix + ',' + iz] || 'houses', e = 2, Yp = 0.035;
-    if (kind === 'tower' || kind === 'hospital' || kind === 'mall') { G.pave.top(x0, Yp, z0, x1, z1); return; }
-    G.pave.top(x0, Yp, z0, x1, z0 + e); G.pave.top(x0, Yp, z1 - e, x1, z1);
-    G.pave.top(x0, Yp, z0 + e, x0 + e, z1 - e); G.pave.top(x1 - e, Yp, z0 + e, x1, z1 - e);
+    if (kind === 'tower' || kind === 'hospital' || kind === 'mall') { G.anti.top(x0, Yp, z0, x1, z1); }
+    else { G.anti.top(x0, Yp, z0, x1, z0 + e); G.anti.top(x0, Yp, z1 - e, x1, z1); G.anti.top(x0, Yp, z0 + e, x0 + e, z1 - e); G.anti.top(x1 - e, Yp, z0 + e, x1, z1 - e); }
+    // curb (sadak ke saath wali patti)
+    G.curb.top(x0, 0.037, z0, x1, z0 + 0.22); G.curb.top(x0, 0.037, z1 - 0.22, x1, z1); G.curb.top(x0, 0.037, z0 + 0.22, x0 + 0.22, z1 - 0.22); G.curb.top(x1 - 0.22, 0.037, z0 + 0.22, x1, z1 - 0.22);
   }));
 }
 
 /* ============ 5. DEEWAR / DARWAZE BANANE WALE ============ */
-// opening: {c: beech, w: chaudai, y0, y1, kind:'door'|'win'|'gap'}
+// opening: {c, w, kind:'door'|'win'|'gap', y0,y1 | bands:[[y0,y1],..], arch}
+// S = { brick:MB, lin:MB (andar ka plaster), side:+1/-1/'both' (andar ki taraf), frame, glass, trim }
+const LN_T = 0.03;
 function wallRun(axis, fixed, a0, a1, t, h, ops, S){
-  const bx = (mb, p0, p1, y0, y1, ex = 0) => axis === 'x' ? mb.box(p0, y0, fixed - t/2 - ex, p1, y1, fixed + t/2 + ex) : mb.box(fixed - t/2 - ex, y0, p0, fixed + t/2 + ex, y1, p1);
-  const piece = (p0, p1, y0, y1) => { if (p1 - p0 > 0.01 && y1 - y0 > 0.01) bx(S.brick, p0, p1, y0, y1); };
-  const addCol = (p0, p1) => { if (p1 - p0 < 0.02) return; const r = axis === 'x' ? { minx:p0, maxx:p1, minz:fixed - t/2, maxz:fixed + t/2 } : { minx:fixed - t/2, maxx:fixed + t/2, minz:p0, maxz:p1 };
-    colliders.push(r); camWalls.push(Object.assign({ miny:0, maxy:h }, r)); };
+  const sg = S.side || 0, hasL = !!S.lin && sg !== 0 && sg !== 'both', L = hasL ? LN_T : 0;
+  const slab = (mb, p0, p1, y0, y1, q0, q1) => { if (p1 - p0 < 0.005 || y1 - y0 < 0.005) return; if (axis === 'x') mb.box(p0, y0, q0, p1, y1, q1); else mb.box(q0, y0, p0, q1, y1, p1); };
+  const lq = () => sg > 0 ? [fixed + t/2, fixed + t/2 + L] : [fixed - t/2 - L, fixed - t/2];
+  const piece = (p0, p1, y0, y1) => { if (p1 - p0 < 0.01 || y1 - y0 < 0.01) return; slab(S.brick, p0, p1, y0, y1, fixed - t/2, fixed + t/2); if (hasL) { const q = lq(); slab(S.lin, p0, p1, y0, y1, q[0], q[1]); } };
+  const sides = sg === 'both' ? [1, -1] : (sg ? [sg] : []);
+  const trim = (p0, p1, y0, y1, s, ex) => { const Ls = (s === sg) ? L : 0, o = t/2 + Ls; if (s > 0) slab(S.trim, p0, p1, y0, y1, fixed + o, fixed + o + ex); else slab(S.trim, p0, p1, y0, y1, fixed - o - ex, fixed - o); };
+  const addCol = (p0, p1) => { if (p1 - p0 < 0.02) return;
+    const r = axis === 'x' ? { minx:p0, maxx:p1, minz:fixed - t/2, maxz:fixed + t/2 } : { minx:fixed - t/2, maxx:fixed + t/2, minz:p0, maxz:p1 };
+    colliders.push(r); camWalls.push(Object.assign({ miny:0, maxy:h }, r));
+    if (S.trim) sides.forEach(s => { trim(p0, p1, 0, 0.11, s, 0.022); trim(p0, p1, h - 0.07, h, s, 0.035); }); };      // skirting + crown molding
   let cur = a0, colStart = a0;
   ops.slice().sort((p, q) => p.c - q.c).forEach(o => {
     const o0 = o.c - o.w/2, o1 = o.c + o.w/2;
     piece(cur, o0, 0, h); cur = o1;
     if (o.kind === 'win') {
-      piece(o0, o1, 0, o.y0); piece(o0, o1, o.y1, h);
-      const th = 0.07, my = (o.y0 + o.y1)/2, F = (w, hh, c, y) => bx(S.frame, c - w/2, c + w/2, y - hh/2, y + hh/2, 0.02);
-      F(o.w, th, o.c, o.y0 + th/2); F(o.w, th, o.c, o.y1 - th/2); F(th, o.y1 - o.y0, o0 + th/2, my); F(th, o.y1 - o.y0, o1 - th/2, my);
-      F(0.04, o.y1 - o.y0, o.c, my); F(o.w, 0.04, o.c, my);
-      if (axis === 'x') S.glass.box(o0, o.y0, fixed - 0.01, o1, o.y1, fixed + 0.01); else S.glass.box(fixed - 0.01, o.y0, o0, fixed + 0.01, o.y1, o1);
+      const bands = (o.bands || [[o.y0, o.y1]]).slice().sort((p, q) => p[0] - q[0]); let yp = 0;
+      bands.forEach(([b0, b1]) => {
+        piece(o0, o1, yp, b0); yp = b1;
+        const th = 0.07, my = (b0 + b1)/2, ex = L + 0.012, F = (w, hh, c, y) => slab(S.frame, c - w/2, c + w/2, y - hh/2, y + hh/2, fixed - t/2 - ex - (sg < 0 ? L : 0) * 0, fixed + t/2 + ex);
+        F(o.w, th, o.c, b0 + th/2); F(o.w, th, o.c, b1 - th/2); F(th, b1 - b0, o0 + th/2, my); F(th, b1 - b0, o1 - th/2, my);
+        if (o.w > 1.0) F(0.04, b1 - b0, o.c, my); if (b1 - b0 > 1.0) F(o.w, 0.04, o.c, my);
+        slab(S.glass, o0, o1, b0, b1, fixed - 0.01, fixed + 0.01);
+        if (sg && sg !== 'both') { const q = sg > 0 ? [fixed + t/2 + L, fixed + t/2 + L + 0.08] : [fixed - t/2 - L - 0.08, fixed - t/2 - L]; slab(S.frame, o0 - 0.04, o1 + 0.04, b0 - 0.035, b0, q[0], q[1]); }   // khidki ki sill
+      });
+      piece(o0, o1, yp, h);
     } else {
       piece(o0, o1, o.y1, h);
+      if (o.arch) {      // castle door ke mehraab ke kone bharo (taaki deewar mein khali jagah na dikhe)
+        const r = o.w / 2, s = 0.55, R = (r*r + s*s) / (2*s), n = 14, dx = o.w / n;
+        for (let k = 0; k < n; k++) { const um = (k + 0.5) * dx - r, yt = o.y1 - R + Math.sqrt(Math.max(0, R*R - um*um)); piece(o0 + k*dx, o0 + (k+1)*dx, yt, o.y1); }
+      }
       addCol(colStart, o0); colStart = o1;
-      if (o.y1 < h) { const r = axis === 'x' ? { minx:o0, maxx:o1, minz:fixed - t/2, maxz:fixed + t/2 } : { minx:fixed - t/2, maxx:fixed + t/2, minz:o0, maxz:o1 };
-        camWalls.push(Object.assign({ miny:o.y1, maxy:h }, r)); }
+      if (o.y1 < h) { const r = axis === 'x' ? { minx:o0, maxx:o1, minz:fixed - t/2, maxz:fixed + t/2 } : { minx:fixed - t/2, maxx:fixed + t/2, minz:o0, maxz:o1 }; camWalls.push(Object.assign({ miny:o.y1, maxy:h }, r)); }
+      if (o.kind === 'gap' && S.trim) {       // andar ke darwaze ki safed chaukhat
+        const j = 0.07, ex = t + 0.05; sides.forEach(s => { trim(o0 - j, o0, 0, o.y1 + j, s, 0.025); trim(o1, o1 + j, 0, o.y1 + j, s, 0.025); trim(o0 - j, o1 + j, o.y1, o.y1 + j, s, 0.025); });
+      }
     }
   });
   piece(cur, a1, 0, h); addCol(colStart, a1);
+}
+// parde (curtain): khidki ke dono taraf, andar ki taraf
+function curtain(axis, fixed, s, c, w, t, key, y0 = 0.3, y1 = 2.55){
+  const mb = pm(key, 1), d0 = t/2 + LN_T + 0.04, d1 = d0 + 0.07, sl = (a0, a1, ya, yb, q0, q1) => axis === 'x' ? mb.box(a0, ya, q0, a1, yb, q1) : mb.box(q0, ya, a0, q1, yb, a1);
+  const q = s > 0 ? [fixed + d0, fixed + d1] : [fixed - d1, fixed - d0];
+  sl(c - w/2 - 0.42, c - w/2 + 0.12, y0, y1, q[0], q[1]); sl(c + w/2 - 0.12, c + w/2 + 0.42, y0, y1, q[0], q[1]);
+  const qr = s > 0 ? [fixed + d0 - 0.02, fixed + d1 + 0.02] : [fixed - d1 - 0.02, fixed - d0 + 0.02];
+  sl(c - w/2 - 0.5, c + w/2 + 0.5, y1, y1 + 0.04, qr[0], qr[1]);
+  G.trim.box(0, 0, 0, 0, 0, 0);
 }
 
 /* ---- castle door (Poly Haven): paas jao to khulta hai ---- */
@@ -409,81 +480,164 @@ function addSign(text, x, y, z, th, w, h, bg){
   m.position.set(x, y, z); m.rotation.y = th; scene.add(m); return m;
 }
 
-/* ============ 6. GHAR + COMPOUND (BOUNDARY) WALL + GATE ============ */
-const HOUSES = [], BIGS = [], interiorLights = [], trees = [], grassSpots = [], shrubs = [];
-const GATE_S = 0.8;                                       // compound gate = castle door ka chhota size
+/* ============ 6. GHAR + COMPOUND WALL + GATE, BADI IMAARATEIN + LIFT ============ */
+const HOUSES = [], BIGS = [], interiorLights = [], trees = [], grassSpots = [], shrubs = [], LIFTS = [];
+const GATE_S = 0.8, SLAB = 0.3, PAL = [0xf1e7d3, 0xdfe9d9, 0xdce8f2, 0xf3ddd0];
+const rectOf = (x0, z0, x1, z1) => ({ minx:Math.min(x0, x1), maxx:Math.max(x0, x1), minz:Math.min(z0, z1), maxz:Math.max(z0, z1) });
 function buildCompound(cx, cz, front){
-  const T = 0.3, H = 2.4, x0 = cx - 9, x1 = cx + 9, z0 = cz - 9, z1 = cz + 9;
+  const T = 0.3, H = 2.4, x0 = cx - 9, x1 = cx + 9, z0 = cz - 9, z1 = cz + 9, Fr = front === 'N';
   const S = { brick:G.brick[2], frame:G.frame, glass:G.glass };
-  const gateZ = front === 'N' ? z0 + T/2 : z1 - T/2, backZ = front === 'N' ? z1 - T/2 : z0 + T/2;
-  const gw = DOOR_W * GATE_S;
+  const gateZ = Fr ? z0 + T/2 : z1 - T/2, backZ = Fr ? z1 - T/2 : z0 + T/2, gw = DOOR_W * GATE_S;
   wallRun('x', gateZ, x0, x1, T, H, [{ c:cx, w:gw, y0:0, y1:DOOR_H * GATE_S, kind:'door' }], S);
-  wallRun('x', backZ, x0, x1, T, H, [], S);
-  wallRun('z', x0 + T/2, z0 + T, z1 - T, T, H, [], S);
-  wallRun('z', x1 - T/2, z0 + T, z1 - T, T, H, [], S);
-  G.trim.box(x0 - 0.05, H, z0 - 0.05, x1 + 0.05, H + 0.12, z0 + T + 0.05); G.trim.box(x0 - 0.05, H, z1 - T - 0.05, x1 + 0.05, H + 0.12, z1 + 0.05);   // upar ki patti
+  wallRun('x', backZ, x0, x1, T, H, [], S); wallRun('z', x0 + T/2, z0 + T, z1 - T, T, H, [], S); wallRun('z', x1 - T/2, z0 + T, z1 - T, T, H, [], S);
+  G.trim.box(x0 - 0.05, H, z0 - 0.05, x1 + 0.05, H + 0.12, z0 + T + 0.05); G.trim.box(x0 - 0.05, H, z1 - T - 0.05, x1 + 0.05, H + 0.12, z1 + 0.05);
   G.trim.box(x0 - 0.05, H, z0 + T + 0.05, x0 + T + 0.05, H + 0.12, z1 - T - 0.05); G.trim.box(x1 - T - 0.05, H, z0 + T + 0.05, x1 + 0.05, H + 0.12, z1 - T - 0.05);
-  addDoor('x', gateZ, cx, T, front === 'N' ? -1 : 1, GATE_S);
+  addDoor('x', gateZ, cx, T, Fr ? -1 : 1, GATE_S);
 }
 function buildHouse(cx, cz, front, style){
-  const T = 0.25, H = 3.3, W = 12, D = 9.6, gz = front === 'N' ? cz - 9 : cz + 9;
-  let z0, z1; if (front === 'N') { z0 = gz + 5.6; z1 = z0 + D; } else { z1 = gz - 5.6; z0 = z1 - D; }
-  const x0 = cx - W/2, x1 = cx + W/2, Fr = front === 'N';
-  const S = { brick:G.brick[style % 3], frame:G.frame, glass:G.glass };
-  const frontZ = Fr ? z0 + T/2 : z1 - T/2, backZ = Fr ? z1 - T/2 : z0 + T/2;
-  const zp = Fr ? z0 + T + 5.4 : z1 - T - 5.4;                                   // beech ki partition deewar
-  const livC = Fr ? (z0 + T + zp)/2 : (zp + z1 - T)/2, bakC = Fr ? (zp + z1 - T)/2 : (z0 + T + zp)/2;
-  const win = (c) => ({ c, w:1.5, y0:0.9, y1:2.3, kind:'win' });
-  wallRun('x', frontZ, x0, x1, T, H, [{ c:cx, w:DOOR_W, y0:0, y1:DOOR_H, kind:'door' }, win(cx - 3.8), win(cx + 3.8)], S);
-  wallRun('x', backZ, x0, x1, T, H, [win(cx - 3.2), win(cx + 3.2)], S);
-  wallRun('z', x0 + T/2, z0 + T, z1 - T, T, H, [win(livC), win(bakC)], S);
-  wallRun('z', x1 - T/2, z0 + T, z1 - T, T, H, [win(livC), win(bakC)], S);
-  wallRun('x', zp, x0 + T, x1 - T, 0.15, H, [{ c:cx - 2.5, w:1.4, y0:0, y1:2.4, kind:'gap' }], S);
+  const T = 0.25, H = 3.3, W = 14, D = 10.4, Fr = front === 'N', gz = Fr ? cz - 9 : cz + 9, pal = style % NPAL, P = 0.12;
+  let z0, z1; if (Fr) { z0 = gz + 5.0; z1 = z0 + D; } else { z1 = gz - 5.0; z0 = z1 - D; }
+  const x0 = cx - W/2, x1 = cx + W/2, brick = G.brick[style % 3];
+  const ex = sg => ({ brick, lin:G.lin[pal], side:sg, frame:G.frame, glass:G.glass, trim:G.trim });
+  const part = { brick:G.lin[pal], side:'both', frame:G.frame, glass:G.glass, trim:G.trim };
+  const frontZ = Fr ? z0 + T/2 : z1 - T/2, backZ = Fr ? z1 - T/2 : z0 + T/2, fsg = Fr ? 1 : -1;
+  const zp = Fr ? z0 + T + 4.9 + P/2 : z1 - T - 4.9 - P/2;                           // aage-peeche ke beech ki deewar
+  const lz = Fr ? [z0 + T, zp - P/2] : [zp + P/2, z1 - T], bz = Fr ? [zp + P/2, z1 - T] : [z0 + T, zp - P/2];
+  const xa = cx - 2.12, xb = cx + 3.24, ix0 = x0 + T, ix1 = x1 - T;
+  const lc = (lz[0] + lz[1]) / 2, bc = (bz[0] + bz[1]) / 2, win = (c, w = 1.6, y0 = 0.95, y1 = 2.25) => ({ c, w, y0, y1, kind:'win' });
+  const bedC = (ix0 + xa - P/2) / 2, kitC = (xa + P/2 + xb - P/2) / 2;
+  wallRun('x', frontZ, x0, x1, T, H, [{ c:cx, w:DOOR_W, y0:0, y1:DOOR_H, kind:'door', arch:true }, win(cx - 4.4), win(cx + 4.4)], ex(fsg));
+  wallRun('x', backZ, x0, x1, T, H, [win(bedC, 1.5), win(kitC, 1.4, 1.15, 2.15)], ex(-fsg));
+  wallRun('z', x0 + T/2, z0 + T, z1 - T, T, H, [win(lc), win(bc, 1.4)], ex(1));
+  wallRun('z', x1 - T/2, z0 + T, z1 - T, T, H, [win(lc), win(bc, 0.7, 1.5, 2.1)], ex(-1));
+  const gapW = 1.1, gy = 2.2;
+  wallRun('x', zp, ix0, ix1, P, H, [{ c:bedC, w:gapW, y1:gy, kind:'gap' }, { c:cx + 0.6, w:gapW, y1:gy, kind:'gap' }], part);
+  wallRun('z', xa, bz[0], bz[1], P, H, [], part);
+  const gz2 = Fr ? bz[0] + 1.3 : bz[1] - 1.3;
+  wallRun('z', xb, bz[0], bz[1], P, H, [{ c:gz2, w:1.0, y1:gy, kind:'gap' }], part);
   addDoor('x', frontZ, cx, T, Fr ? -1 : 1, 1.0);
-  G.wood.top(x0 + T, 0.005, z0 + T, x1 - T, z1 - T);
-  G.ceil.under(x0 + T, H - 0.02, z0 + T, x1 - T, z1 - T);
+  // parde: baithak aur bedroom ki khidkiyon par
+  const cA = ['curtA', 'curtB', 'curtC', 'curtA'][pal], cB = ['curtB', 'curtC', 'curtA', 'curtB'][pal];
+  [cx - 4.4, cx + 4.4].forEach(c => curtain('x', frontZ, fsg, c, 1.6, T, cA)); curtain('z', x0 + T/2, 1, lc, 1.6, T, cA); curtain('z', x1 - T/2, -1, lc, 1.6, T, cA);
+  curtain('z', x0 + T/2, 1, bc, 1.4, T, cB); curtain('x', backZ, -fsg, bedC, 1.5, T, cB);
+  // farsh: baithak + bedroom = lakdi, kitchen + bath = tile; chhat = plaster
+  G.floor.top(ix0, 0.005, lz[0], ix1, lz[1]); G.floor.top(ix0, 0.005, bz[0], xa - P/2, bz[1]);
+  G.tile.top(xa + P/2, 0.005, bz[0], xb - P/2, bz[1]); G.tile.top(xb + P/2, 0.005, bz[0], ix1, bz[1]);
+  G.floor.top(xa - P/2, 0.005, zp - P/2 * 0, xa + P/2, zp);       // (patli patti, partition ke neeche)
+  G.ceil.under(ix0, H - 0.02, z0 + T, ix1, z1 - T);
+  // bathroom ki deewaron par safed tile (1.35 m tak)
+  const bx0 = xb + P/2, bt = (a0, b0, a1, b1) => G.tile.box(a0, 0.0, b0, a1, 1.35, b1);
+  bt(bx0, bz[0], ix1, bz[0] + 0.0); // placeholder (zero thickness skipped)
+  if (Fr) { bt(bx0, bz[1] - 0.025 - LN_T, ix1, bz[1] - LN_T); bt(bx0, bz[0], ix1, bz[0] + 0.025); } else { bt(bx0, bz[0] + LN_T, ix1, bz[0] + 0.025 + LN_T); bt(bx0, bz[1] - 0.025, ix1, bz[1]); }
+  bt(ix1 - 0.025 - LN_T, bz[0], ix1 - LN_T, bz[1]);
+  // chhat: 3 tarah ki (laal, grey, zang lage steel)
   G.roof[style % 3].box(x0 - 0.35, H, z0 - 0.35, x1 + 0.35, H + 0.3, z1 + 0.35);
   G.trim.box(x0 - 0.35, H + 0.3, z0 - 0.35, x1 + 0.35, H + 0.5, z0 - 0.2); G.trim.box(x0 - 0.35, H + 0.3, z1 + 0.2, x1 + 0.35, H + 0.5, z1 + 0.35);
   G.trim.box(x0 - 0.35, H + 0.3, z0 - 0.2, x0 - 0.2, H + 0.5, z1 + 0.2); G.trim.box(x1 + 0.2, H + 0.3, z0 - 0.2, x1 + 0.35, H + 0.5, z1 + 0.2);
-  [livC, bakC].forEach(zc => { G.bulb.box(cx - 0.12, H - 0.3, zc - 0.12, cx + 0.12, H - 0.06, zc + 0.12); interiorLights.push({ x:cx, y:H - 0.6, z:zc }); });
+  G.stone.box(cx + 4.2, H + 0.3, (Fr ? z1 - 3.5 : z0 + 3.5) - 0.5, cx + 5.2, H + 1.9, (Fr ? z1 - 3.5 : z0 + 3.5) + 0.5);     // chimney
+  [[cx - 2.5, lc], [bedC, bc], [kitC, bc], [(xb + ix1) / 2, bc]].forEach(([x, z]) => { G.bulb.box(x - 0.12, H - 0.3, z - 0.12, x + 0.12, H - 0.06, z + 0.12); interiorLights.push({ x, y:H - 0.6, z }); });
   buildRects.push({ minx:x0, maxx:x1, minz:z0, maxz:z1, ceil:H });
   camWalls.push({ minx:x0 - 0.35, maxx:x1 + 0.35, minz:z0 - 0.35, maxz:z1 + 0.35, miny:H - 0.05, maxy:H + 0.5 });
-  // stone raasta: gate se darwaze tak
   const pz0 = Fr ? gz + 0.2 : z1 + 0.1, pz1 = Fr ? z0 - 0.1 : gz - 0.2; G.path.top(cx - 0.85, 0.012, Math.min(pz0, pz1), cx + 0.85, Math.max(pz0, pz1));
-  const live = { minx:x0 + T, maxx:x1 - T, minz:Fr ? z0 + T : zp + 0.075, maxz:Fr ? zp - 0.075 : z1 - T };
-  const back = { minx:x0 + T, maxx:x1 - T, minz:Fr ? zp + 0.075 : z0 + T, maxz:Fr ? z1 - T : zp - 0.075 };
-  HOUSES.push({ live, back, front, y:0.005, H, cx, cz, rect:{ x0, x1, z0, z1 }, backSide:Fr ? 'S' : 'N' });
+  const rm = rectOf;
+  const reserves = [rm(cx - 1.3, Fr ? lz[0] : lz[1] - 1.7, cx + 1.3, Fr ? lz[0] + 1.7 : lz[1])];               // darwaze ke saamne khali jagah
+  [bedC, cx + 0.6].forEach(c => reserves.push(rm(c - 0.9, zp - 1.05, c + 0.9, zp + 1.05)));
+  reserves.push(rm(xb - 1.05, gz2 - 0.8, xb + 1.05, gz2 + 0.8));
+  HOUSES.push({ living:rm(ix0, lz[0], ix1, lz[1]), bed:rm(ix0, bz[0], xa - P/2, bz[1]), kitchen:rm(xa + P/2, bz[0], xb - P/2, bz[1]), bath:rm(xb + P/2, bz[0], ix1, bz[1]),
+    y:0.005, H, cx, cz, front, backSide:Fr ? 'S' : 'N', frontSide:Fr ? 'N' : 'S', pal, reserves, rect:{ x0, x1, z0, z1 }, compound:rm(cx - 9, cz - 9, cx + 9, cz + 9) });
   return { x0, x1, z0, z1 };
 }
+
+/* ---- badi imaarat: kai manzil, lift, asli khidkiyan ---- */
+function topHole(mb, x0, y, z0, x1, z1, h){ if (!h) { mb.top(x0, y, z0, x1, z1); return; } mb.top(x0, y, z0, x1, h.minz); mb.top(x0, y, h.maxz, x1, z1); mb.top(x0, y, h.minz, h.minx, h.maxz); mb.top(h.maxx, y, h.minz, x1, h.maxz); }
+function underHole(mb, x0, y, z0, x1, z1, h){ if (!h) { mb.under(x0, y, z0, x1, z1); return; } mb.under(x0, y, z0, x1, h.minz); mb.under(x0, y, h.maxz, x1, z1); mb.under(x0, y, h.minz, h.minx, h.maxz); mb.under(h.maxx, y, h.minz, x1, h.maxz); }
+function winCols(a0, a1, sp, w, floors, skip, bandsFn){        // khidki ke column: har manzil ke liye ek band
+  const ops = []; for (let c = a0 + sp/2; c < a1 - sp/4; c += sp) { if (skip.some(s => Math.abs(c - s.c) < s.w/2 + w/2 + 0.25)) continue; ops.push({ c, w, kind:'win', bands:bandsFn() }); } return ops;
+}
 function buildBig(o){
-  const T = 0.5, S = { brick:G.fac[o.fac], frame:G.frame, glass:G.glass }, { x0, z0, x1, z1, H, ceil } = o;
-  const op = (side) => o.doors.filter(d => d.side === side).map(d => ({ c:d.c, w:DOOR_W * 1.3, y0:0, y1:DOOR_H * 1.3, kind:'door' }));
-  wallRun('x', z0 + T/2, x0, x1, T, H, op('N'), S); wallRun('x', z1 - T/2, x0, x1, T, H, op('S'), S);
-  wallRun('z', x0 + T/2, z0 + T, z1 - T, T, H, op('W'), S); wallRun('z', x1 - T/2, z0 + T, z1 - T, T, H, op('E'), S);
+  const T = 0.5, { x0, z0, x1, z1 } = o, fl = [], yTop = o.floors.reduce((a, f) => { fl.push({ y:a + 0.005, h:f }); return a + f; }, 0);
+  const H = yTop + 0.005, mx = (x0 + x1)/2, mz = (z0 + z1)/2;
+  const S = side => ({ brick:G.fac[o.fac], lin:G.linB[o.fac], side, frame:G.frame, glass:G.glass, trim:G.trim });
+  const bands = (ground) => fl.map((f, i) => i === 0 ? (ground || [0.9, f.h - SLAB - 0.6]) : [f.y + 0.9, f.y + f.h - SLAB - 0.45]).map((b, i) => i === 0 ? b : b);
+  const dsk = side => o.doors.filter(d => d.side === side).map(d => ({ c:d.c, w:DOOR_W * 1.3, y0:0, y1:DOOR_H * 1.3, kind:'door', arch:true }));
+  const skipOf = side => dsk(side).map(d => ({ c:d.c, w:d.w }));
+  const mk = (side, a0, a1, sp, w) => dsk(side).concat(winCols(a0, a1, sp, w, fl, skipOf(side), () => bands(o.groundBand)));
+  wallRun('x', z0 + T/2, x0, x1, T, H, mk('N', x0, x1, o.sp, o.sw), S(1)); wallRun('x', z1 - T/2, x0, x1, T, H, mk('S', x0, x1, o.sp, o.sw), S(-1));
+  wallRun('z', x0 + T/2, z0 + T, z1 - T, T, H, mk('W', z0 + T, z1 - T, o.sp, o.sw), S(1)); wallRun('z', x1 - T/2, z0 + T, z1 - T, T, H, mk('E', z0 + T, z1 - T, o.sp, o.sw), S(-1));
   o.doors.forEach(d => {
     const ax = (d.side === 'N' || d.side === 'S') ? 'x' : 'z', fixed = d.side === 'N' ? z0 + T/2 : d.side === 'S' ? z1 - T/2 : d.side === 'W' ? x0 + T/2 : x1 - T/2, out = (d.side === 'S' || d.side === 'E') ? 1 : -1;
     addDoor(ax, fixed, d.c, T, out, 1.3);
-    const sx = ax === 'x' ? d.c : fixed + out * (T/2 + 0.03), sz = ax === 'x' ? fixed + out * (T/2 + 0.03) : d.c;
-    addSign(o.name, sx, ceil + 0.9, sz, ax === 'x' ? (out > 0 ? 0 : Math.PI) : (out > 0 ? Math.PI/2 : -Math.PI/2), 6, 1.1, o.sign);
+    const th = ax === 'x' ? (out > 0 ? 0 : Math.PI) : (out > 0 ? Math.PI/2 : -Math.PI/2), px = ax === 'x' ? d.c : fixed + out * (T/2 + 0.03), pz = ax === 'x' ? fixed + out * (T/2 + 0.03) : d.c;
+    addSign(o.name, px, fl[0].h + 0.9, pz, th, 6, 1.1, o.sign);
+    const cw = 5.2, cd = 1.8, c0 = d.c - cw/2, c1 = d.c + cw/2, yy = DOOR_H * 1.3 + 0.35;            // darwaze ke upar chhajja
+    if (ax === 'x') G.trim.box(c0, yy, out > 0 ? fixed + T/2 : fixed - T/2 - cd, c1, yy + 0.18, out > 0 ? fixed + T/2 + cd : fixed - T/2); else G.trim.box(out > 0 ? fixed + T/2 : fixed - T/2 - cd, yy, c0, out > 0 ? fixed + T/2 + cd : fixed - T/2, yy + 0.18, c1);
   });
-  G.tile.top(x0 + T, 0.005, z0 + T, x1 - T, z1 - T);
-  G.ceil.under(x0 + T, ceil - 0.02, z0 + T, x1 - T, z1 - T);
-  G.roof[0].box(x0 - 0.3, H, z0 - 0.3, x1 + 0.3, H + 0.5, z1 + 0.3);
-  for (let x = x0 + 6; x < x1 - 3; x += 8) for (let z = z0 + 5; z < z1 - 3; z += 8) { G.bulb.box(x - 0.2, ceil - 0.18, z - 0.2, x + 0.2, ceil - 0.04, z + 0.2); interiorLights.push({ x, y:ceil - 0.5, z }); }
-  buildRects.push({ minx:x0, maxx:x1, minz:z0, maxz:z1, ceil });
-  camWalls.push({ minx:x0 - 0.3, maxx:x1 + 0.3, minz:z0 - 0.3, maxz:z1 + 0.3, miny:ceil - 0.05, maxy:ceil + 0.4 });
-  camWalls.push({ minx:x0 - 0.3, maxx:x1 + 0.3, minz:z0 - 0.3, maxz:z1 + 0.3, miny:H - 0.05, maxy:H + 0.5 });
-  BIGS.push({ kind:o.kind, room:{ minx:x0 + T, maxx:x1 - T, minz:z0 + T, maxz:z1 - T }, y:0.005, ceil });
+  // manzil ke beech patti (bahar) + chhat + parapet
+  fl.forEach((f, i) => { if (i) { const y = f.y - 0.3; G.trim.box(x0 - 0.08, y, z0 - 0.08, x1 + 0.08, y + 0.3, z0); G.trim.box(x0 - 0.08, y, z1, x1 + 0.08, y + 0.3, z1 + 0.08); G.trim.box(x0 - 0.08, y, z0, x0, y + 0.3, z1); G.trim.box(x1, y, z0, x1 + 0.08, y + 0.3, z1); } });
+  G.roof[0].box(x0 - 0.3, H - 0.1, z0 - 0.3, x1 + 0.3, H + 0.3, z1 + 0.3);
+  G.trim.box(x0 - 0.3, H + 0.3, z0 - 0.3, x1 + 0.3, H + 1.0, z0 - 0.1); G.trim.box(x0 - 0.3, H + 0.3, z1 + 0.1, x1 + 0.3, H + 1.0, z1 + 0.3);
+  G.trim.box(x0 - 0.3, H + 0.3, z0 - 0.1, x0 - 0.1, H + 1.0, z1 + 0.1); G.trim.box(x1 + 0.1, H + 0.3, z0 - 0.1, x1 + 0.3, H + 1.0, z1 + 0.1);
+  for (let k = 0; k < 4; k++) G.stone.box(x0 + 3 + k * 4.5, H + 0.3, mz - 2 + (k % 2) * 3, x0 + 5.2 + k * 4.5, H + 1.6, mz + (k % 2) * 3);                 // chhat par AC / machine
+  // lift shaft
+  const LF = o.lift, sw = 1.2, sd = 1.3, lx = LF.cx, lz = LF.cz, face = LF.face, alongX = face === 'N' || face === 'S';
+  const hw = alongX ? sw : sd, hd = alongX ? sd : sw;                                  // x aur z ka aadha-size (andar)
+  const sh = { minx:lx - hw, maxx:lx + hw, minz:lz - hd, maxz:lz + hd };
+  const L = { floors:fl, face, rect:sh, y:fl[0].y, floor:0, tgt:0, state:'idle', open:1, doorOpen:fl.map((f, i) => i === 0 ? 1 : 0), doors:[], light:{ x:lx, y:2.2, z:lz }, bld:o, panels:[] };
+  const sgn = (face === 'S' || face === 'E') ? 1 : -1;                                // door kis taraf (+ ya -)
+  const Wt = 0.25, SM = { brick:G.conc1, frame:G.frame, glass:G.glass };
+  if (alongX) { wallRun('x', sgn > 0 ? sh.minz - Wt/2 : sh.maxz + Wt/2, sh.minx - Wt, sh.maxx + Wt, Wt, H, [], SM); }       // peechhe ki deewar
+  else { wallRun('z', sgn > 0 ? sh.minx - Wt/2 : sh.maxx + Wt/2, sh.minz - Wt, sh.maxz + Wt, Wt, H, [], SM); }
+  if (alongX) { wallRun('z', sh.minx - Wt/2, sh.minz, sh.maxz, Wt, H, [], SM); wallRun('z', sh.maxx + Wt/2, sh.minz, sh.maxz, Wt, H, [], SM); }
+  else { wallRun('x', sh.minz - Wt/2, sh.minx, sh.maxx, Wt, H, [], SM); wallRun('x', sh.maxz + Wt/2, sh.minx, sh.maxx, Wt, H, [], SM); }
+  // saamne ki deewar: har manzil par darwaza
+  const fixed = alongX ? (sgn > 0 ? sh.maxz + Wt/2 : sh.minz - Wt/2) : (sgn > 0 ? sh.maxx + Wt/2 : sh.minx - Wt/2), c = alongX ? lx : lz, dw = 1.4, dh = 2.3;
+  const seg = (p0, p1, y0, y1) => { if (p1 - p0 < 0.01 || y1 - y0 < 0.01) return; if (alongX) G.conc1.box(p0, y0, fixed - Wt/2, p1, y1, fixed + Wt/2); else G.conc1.box(fixed - Wt/2, y0, p0, fixed + Wt/2, y1, p1); };
+  const a0 = (alongX ? sh.minx : sh.minz) - Wt, a1 = (alongX ? sh.maxx : sh.maxz) + Wt;
+  seg(a0, c - dw/2, 0, H); seg(c + dw/2, a1, 0, H);
+  fl.forEach((f, i) => { seg(c - dw/2, c + dw/2, f.y + dh, i + 1 < fl.length ? fl[i + 1].y : H); if (i) seg(c - dw/2, c + dw/2, fl[i - 1].y + dh, f.y); });
+  const pr = (p0, p1) => alongX ? { minx:p0, maxx:p1, minz:fixed - Wt/2, maxz:fixed + Wt/2 } : { minx:fixed - Wt/2, maxx:fixed + Wt/2, minz:p0, maxz:p1 };
+  colliders.push(pr(a0, c - dw/2), pr(c + dw/2, a1)); camWalls.push(Object.assign({ miny:0, maxy:H }, pr(a0, c - dw/2)), Object.assign({ miny:0, maxy:H }, pr(c + dw/2, a1)));
+  fl.forEach((f, i) => { const col = Object.assign({ off:false, y0:f.y - 0.1, y1:f.y + dh + 0.1 }, pr(c - dw/2, c + dw/2)); colliders.push(col); const cam = Object.assign({ off:false, miny:f.y, maxy:f.y + dh }, pr(c - dw/2, c + dw/2)); camWalls.push(cam); L.doors.push({ col, cam, y:f.y }); });
+  // landing ke darwaze ke panel (har manzil par 2)
+  const dirv = alongX ? [1, 0] : [0, 1], nrm = alongX ? [0, sgn] : [sgn, 0], off = Wt/2 + 0.04;
+  L.panelsMeta = { fixed, c, dw, dirv, nrm, off, alongX, sgn };
+  fl.forEach((f, i) => { [-1, 1].forEach(side => { const mb = new MB(1), p0 = c + (side < 0 ? -dw/2 : 0), p1 = c + (side < 0 ? 0 : dw/2), q0 = fixed + sgn * (Wt/2 + 0.01), q1 = fixed + sgn * (Wt/2 + 0.07);
+      if (alongX) mb.box(p0, f.y, Math.min(q0, q1), p1, f.y + dh, Math.max(q0, q1)); else mb.box(Math.min(q0, q1), f.y, p0, Math.max(q0, q1), f.y + dh, p1);
+      L.panels.push({ mb, floor:i, side, mesh:null }); }); });
+  // cabin (lift ke andar): neela dhaatu, handrail, button panel, roshni
+  const cb = new MB(1), ci = 0.06, cx0 = sh.minx + ci, cx1 = sh.maxx - ci, cz0 = sh.minz + ci, cz1 = sh.maxz - ci, bkey = 'liftwall';
+  const cm = new MB(1), cf = new MB(1);
+  cf.top(cx0, 0.02, cz0, cx1, cz1); cf.box(cx0, 0.0, cz0, cx1, 0.02, cz1, { py:1 });
+  if (alongX) { cm.box(cx0, 0, sgn > 0 ? cz0 : cz1 - 0.04, cx1, 2.4, sgn > 0 ? cz0 + 0.04 : cz1); cm.box(cx0, 0, cz0, cx0 + 0.04, 2.4, cz1); cm.box(cx1 - 0.04, 0, cz0, cx1, 2.4, cz1); }
+  else { cm.box(sgn > 0 ? cx0 : cx1 - 0.04, 0, cz0, sgn > 0 ? cx0 + 0.04 : cx1, 2.4, cz1); cm.box(cx0, 0, cz0, cx1, 2.4, cz0 + 0.04); cm.box(cx0, 0, cz1 - 0.04, cx1, 2.4, cz1); }
+  cf.under(cx0, 2.4, cz0, cx1, cz1); G.bulb.box(0, 0, 0, 0, 0, 0);
+  const rail = new MB(1); if (alongX) { rail.box(cx0 + 0.04, 0.95, cz0 + 0.3, cx0 + 0.09, 1.0, cz1 - 0.3); rail.box(cx1 - 0.09, 0.95, cz0 + 0.3, cx1 - 0.04, 1.0, cz1 - 0.3); }
+  else { rail.box(cx0 + 0.3, 0.95, cz0 + 0.04, cx1 - 0.3, 1.0, cz0 + 0.09); rail.box(cx0 + 0.3, 0.95, cz1 - 0.09, cx1 - 0.3, 1.0, cz1 - 0.04); }
+  const lamp = new MB(1), mxc = (cx0 + cx1)/2, mzc = (cz0 + cz1)/2; lamp.box(mxc - 0.3, 2.37, mzc - 0.3, mxc + 0.3, 2.4, mzc + 0.3);
+  L.cabinMBs = [cf, cm, rail, lamp];
+  L.cabin = { cf, cm, rail, lamp };
+  LIFTS.push(L); o.lifts = [L];
+  // manzil ke farsh aur chhat (lift ke gadde ko chhod kar)
+  const hole = { minx:sh.minx - Wt, maxx:sh.maxx + Wt, minz:sh.minz - Wt, maxz:sh.maxz + Wt };
+  const fmat = i => (i === 0 ? o.floor0 : o.floorN);
+  fl.forEach((f, i) => {
+    const mb = fmat(i) === 'anti' ? G.anti : fmat(i) === 'rubber' ? G.rubber : fmat(i) === 'floor' ? G.floor : G.tile;
+    topHole(mb, x0 + T, f.y, z0 + T, x1 - T, z1 - T, i ? hole : null);
+    const yc = (i + 1 < fl.length ? fl[i + 1].y : H) - SLAB;
+    underHole(G.ceil, x0 + T, yc, z0 + T, x1 - T, z1 - T, i + 1 < fl.length ? hole : null);
+    camWalls.push({ minx:x0 - 0.3, maxx:x1 + 0.3, minz:z0 - 0.3, maxz:z1 + 0.3, miny:yc - 0.05, maxy:yc + SLAB });
+    for (let x = x0 + 5; x < x1 - 3; x += 7) for (let z = z0 + 5; z < z1 - 3; z += 7) { if (x > hole.minx - 1 && x < hole.maxx + 1 && z > hole.minz - 1 && z < hole.maxz + 1) continue; G.bulb.box(x - 0.2, yc - 0.12, z - 0.2, x + 0.2, yc, z + 0.2); interiorLights.push({ x, y:yc - 0.5, z }); }
+  });
+  buildRects.push({ minx:x0, maxx:x1, minz:z0, maxz:z1, ceil:fl[0].h - SLAB, floors:fl.map(f => ({ y:f.y, ceil:f.y + f.h - SLAB })) });
+  BIGS.push({ kind:o.kind, room:{ minx:x0 + T, maxx:x1 - T, minz:z0 + T, maxz:z1 - T }, floors:fl, hole, lift:L, doors:o.doors, spec:o });
 }
 
 // ---- plot-wise shehar banao ----
-const FRONT_BY_CELL = [];
 SPANS.forEach(([x0, x1], ix) => SPANS.forEach(([z0, z1], iz) => {
-  const kind = TOWN_LAYOUT[ix + ',' + iz] || 'houses';
-  const mx = (x0 + x1)/2, mz = (z0 + z1)/2;
-  if (kind === 'tower')    buildBig({ kind, name:'CITY TOWER', fac:'tower',    x0:mx - 12, z0:mz - 12, x1:mx + 12, z1:mz + 12, H:38, ceil:5.0, doors:[{ side:'S', c:mx }], sign:'#1d4f7a' });
-  if (kind === 'hospital') buildBig({ kind, name:'HOSPITAL',   fac:'hospital', x0:mx - 18, z0:mz - 12, x1:mx + 18, z1:mz + 12, H:14, ceil:4.6, doors:[{ side:'W', c:mz }], sign:'#b3262b' });
-  if (kind === 'mall')     buildBig({ kind, name:'MALL',       fac:'mall',     x0:mx - 17, z0:mz - 11, x1:mx + 17, z1:mz + 11, H:9,  ceil:5.0, doors:[{ side:'N', c:mx }, { side:'S', c:mx }], sign:'#2a6b3a' });
+  const kind = TOWN_LAYOUT[ix + ',' + iz] || 'houses', mx = (x0 + x1)/2, mz = (z0 + z1)/2;
+  if (kind === 'tower')    buildBig({ kind, name:'CITY TOWER', fac:'tower', x0:mx - 12, z0:mz - 12, x1:mx + 12, z1:mz + 12, floors:[5.2, 4.2, 4.2, 4.2, 4.2, 4.2, 4.2], sp:3.2, sw:2.2, floor0:'anti', floorN:'rubber', doors:[{ side:'S', c:mx }], sign:'#1d4f7a', lift:{ cx:mx, cz:mz - 9.9, face:'S' } });
+  if (kind === 'hospital') buildBig({ kind, name:'HOSPITAL', fac:'hospital', x0:mx - 18, z0:mz - 12, x1:mx + 18, z1:mz + 12, floors:[4.8, 4.2, 4.2], sp:3.6, sw:1.9, floor0:'tile', floorN:'tile', doors:[{ side:'W', c:mz }], sign:'#b3262b', lift:{ cx:mx + 18 - 2.3, cz:mz + 5, face:'W' } });
+  if (kind === 'mall')     buildBig({ kind, name:'MALL', fac:'mall', x0:mx - 17, z0:mz - 11, x1:mx + 17, z1:mz + 11, floors:[5.2, 4.6], sp:4.2, sw:3.0, groundBand:[0.3, 3.8], floor0:'anti', floorN:'floor', doors:[{ side:'N', c:mx }, { side:'S', c:mx }], sign:'#2a6b3a', lift:{ cx:mx + 17 - 2.3, cz:mz, face:'W' } });
   if (kind === 'park') {
     G.path.top(mx - 1.5, 0.012, z0 + 2, mx + 1.5, z1 - 2); G.path.top(x0 + 2, 0.012, mz - 1.5, x1 - 2, mz + 1.5);
     const pl = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 0.03, 40), texStd(FLAG.clone(), 0.95, 2)); pl.material.map.needsUpdate = true; pl.material.map.repeat.set(3, 3); pl.position.set(mx, 0.016, mz); pl.receiveShadow = true; scene.add(pl);
@@ -495,49 +649,25 @@ SPANS.forEach(([x0, x1], ix) => SPANS.forEach(([z0, z1], iz) => {
     for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + 0.3, r = 11 + (i % 2) * 4; trees.push({ x:mx + Math.cos(a) * r, z:mz + Math.sin(a) * r, k:rr(1.0, 1.4), force:true }); }
     for (let i = 0; i < 70; i++) { const x = rr(x0 + 2, x1 - 2), z = rr(z0 + 2, z1 - 2); if (Math.abs(x - mx) > 2 && Math.abs(z - mz) > 2 && Math.hypot(x - mx, z - mz) > 7.5) grassSpots.push([x, z]); }
     for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; shrubs.push({ v:i % 4, x:mx + Math.cos(a) * 8.6, z:mz + Math.sin(a) * 8.6, s:rr(0.7, 1.0) }); }
+    // park ki benches (4 taraf)
+    [[0, -9.5, 0], [0, 9.5, Math.PI], [-9.5, 0, Math.PI/2], [9.5, 0, -Math.PI/2]].forEach(([dx, dz, rot]) => { streetProps.push({ kind:'bench', x:mx + dx, z:mz + dz, rot }); });
   }
   if (kind === 'houses') {
     const skip = (ix * 3 + iz) % 4;
     [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([i, j], k) => {
       const cx = x0 + 12 + i * 20, cz = z0 + 12 + j * 20, front = j === 0 ? 'N' : 'S';
-      if (k === skip) {       // khali bagicha
-        trees.push({ x:cx - 3, z:cz - 2, k:rr(1.1, 1.5), force:true }, { x:cx + 4, z:cz + 3, k:rr(1.0, 1.4), force:true });
-        for (let n = 0; n < 40; n++) grassSpots.push([cx + rr(-8, 8), cz + rr(-8, 8)]);
-        return;
-      }
+      if (k === skip) { trees.push({ x:cx - 3, z:cz - 2, k:rr(1.1, 1.5), force:true }, { x:cx + 4, z:cz + 3, k:rr(1.0, 1.4), force:true }); for (let n = 0; n < 40; n++) grassSpots.push([cx + rr(-8, 8), cz + rr(-8, 8)]); return; }
       buildCompound(cx, cz, front);
       const h = buildHouse(cx, cz, front, ix * 3 + iz * 5 + k);
-      const hx = (a) => a, backZ = front === 'N' ? cz + 5.5 : cz - 5.5;
-      trees.push({ x:cx - 6.8, z:cz + (front === 'N' ? 7.2 : -7.2), k:rr(0.9, 1.2), force:true }, { x:cx + 6.8, z:cz + (front === 'N' ? 7.2 : -7.2), k:rr(0.9, 1.2), force:true });
-      shrubs.push({ v:k % 4, x:cx - 3.2, z:front === 'N' ? cz - 6.8 : cz + 6.8, s:0.6 }, { v:(k + 1) % 4, x:cx + 3.2, z:front === 'N' ? cz - 6.8 : cz + 6.8, s:0.6 });
+      trees.push({ x:cx - 8.1, z:cz + rr(-3, 3), k:rr(0.9, 1.2), force:true }, { x:cx + 8.1, z:cz + rr(-3, 3), k:rr(0.9, 1.2), force:true });
+      shrubs.push({ v:k % 4, x:cx - 3.2, z:front === 'N' ? cz - 6.9 : cz + 6.9, s:0.6 }, { v:(k + 1) % 4, x:cx + 3.2, z:front === 'N' ? cz - 6.9 : cz + 6.9, s:0.6 });
       for (let n = 0; n < 55; n++) { const x = cx + rr(-8.4, 8.4), z = cz + rr(-8.4, 8.4); if (x > h.x0 - 0.6 && x < h.x1 + 0.6 && z > h.z0 - 0.6 && z < h.z1 + 0.6) continue; if (Math.abs(x - cx) < 1.2 && (front === 'N' ? z < h.z0 : z > h.z1)) continue; grassSpots.push([x, z]); }
     });
   }
 }));
-// mehraab/chaand ki jagah, dakshin mein kinare par kuch ped
 for (let i = 0; i < 6; i++) trees.push({ x:-80 + i * 32 + rr(-4, 4), z:rr(88, 94), k:rr(1.0, 1.4), force:true });
-const buildAllStatic = () => {
-  G.brick.forEach((mb, i) => mb.mesh(BRICK_MATS[i]));
-  G.wood.mesh(texStd(WOOD, 0.55, 1), false, true);
-  G.ceil.mesh(texStd(PLASTER, 0.95), false, true);
-  G.tile.mesh(texStd(TILE, 0.4, 1), false, true);
-  G.path.mesh(texStd(FLAG, 0.95, 2), false, true);
-  G.pave.mesh(texStd(PAVE, 0.95, 1), false, true);
-  G.road.mesh(texStd(ASPHALT, 0.9, 1), false, true);
-  G.dash.mesh(new THREE.MeshStandardMaterial({ color:C(0xf2f2ee), roughness:0.6, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3 }), false, true);
-  G.frame.mesh(plain(0xf4f4f2, 0.5), false, false);
-  G.glass.mesh(new THREE.MeshStandardMaterial({ color:0xcfe3ff, roughness:0.05, transparent:true, opacity:0.18, depthWrite:false }), false, false);
-  G.bulb.mesh(new THREE.MeshBasicMaterial({ color:0xfff1d0 }), false, false);
-  G.trim.mesh(plain(0xd9d4c8, 0.9), true, true);
-  G.stone.mesh(plain(0x9a978f, 0.85), true, true);
-  [0x6b3a2c, 0x4d4f57, 0x7a5a3c].forEach((c, i) => G.roof[i].mesh(plain(c, 0.85), true, true));
-  G.fac.tower.mesh(texStd(glassWallTex(), 0.25), true, true);
-  G.fac.hospital.mesh(texStd(facadeTex('#efece6', '#ffffff', '#7fb2d6', '#3b6f99'), 0.8), true, true);
-  G.fac.mall.mesh(texStd(facadeTex('#e8d9bf', '#7a5a3a', '#9ad0e6', '#477da3'), 0.8), true, true);
-};
-buildAllStatic();
 
-/* ============ 7. FURNITURE (Poly Haven) + KAMRON KA LAYOUT ============ */
+/* ============ 7. FURNITURE (Poly Haven) + PROCEDURAL SAAMAN + KAMRON KA LAYOUT ============ */
 const FURN = {
   sofa_01:'models/furniture/Sofa_01_1k.gltf', sofa_02:'models/sofa_02/sofa_02_1k.gltf', sofa_03:'models/furniture/sofa_03_1k.gltf',
   lounge_chair:'models/furniture/mid_century_lounge_chair_1k.gltf', dining_chair:'models/furniture/dining_chair_02_1k.gltf',
@@ -546,21 +676,32 @@ const FURN = {
   alarm_clock:'models/furniture/alarm_clock_01_1k.gltf', grandfather_clock:'models/furniture/vintage_grandfather_clock_01_1k.gltf',
   pocket_watch:'models/furniture/pocket_watch_1k.gltf', stationery:'models/furniture/stationery_supplies_1k.gltf',
   ladder:'models/furniture/wooden_ladder_1k.gltf', tv:'models/tv_01/Television_01_1k.gltf', wall_clock:'models/wall_clock/wall_clock_1k.gltf',
+  bookshelf:'models/props/bookshelf_worn.gltf', shelves:'models/props/steel_shelves.gltf', frame_s1:'models/props/frame_stand_01.gltf', frame_s2:'models/props/frame_stand_02.gltf',
+  frame_f:'models/props/frame_fancy_01.gltf', mirror:'models/props/mirror_ornate.gltf', bust:'models/props/marble_bust.gltf', whale:'models/props/whale_statue.gltf',
+  box:'models/props/cardboard_box.gltf', monobloc:'models/props/monobloc_chair.gltf', barrel:'models/props/barrel_02.gltf', firepit:'models/props/fire_pit.gltf',
+  powerbox:'models/props/power_box.gltf', bananas:'models/props/bananas.gltf', wine:'models/props/wine_bottles.gltf', cans:'models/props/long_life_food.gltf',
+  anthurium:'models/props/anthurium.gltf', nettle:'models/props/nettle.gltf',
 };
-const DYN = { tv:true, wall_clock:true };                  // ye alag objects hain (video / ghadi ki suiyaan chalti hain)
-const SEAT_TOP = { sofa_01:0.40, sofa_02:0.38, sofa_03:0.42, day_bed:0.45, lounge_chair:0.40 };
+const VARIANTS = { bananas:1, wine:1, cans:1, anthurium:1, nettle:1 };          // in files mein har mesh ek alag variant hai
+const DYN = { tv:true, wall_clock:true };
+const SEAT_TOP = { sofa_01:0.40, sofa_02:0.38, sofa_03:0.42, day_bed:0.45, lounge_chair:0.40, dining_chair:0.46, monobloc:0.45 };
+const SOLID = { sofa_01:1, sofa_02:1, sofa_03:1, day_bed:1, lounge_chair:1, round_table:1, wood_table:1, desk:1, bookshelf:1, shelves:1, grandfather_clock:1, box:1, barrel:1, firepit:1, whale:1, anthurium:1, ladder:1 };
 const ASSET = {};
+const tmpBB = new THREE.Box3();
+function fitAsset(parts, root){
+  const bb = new THREE.Box3(); parts.forEach(p => { p.geo.computeBoundingBox(); bb.union(p.geo.boundingBox); });
+  const cx = (bb.min.x + bb.max.x)/2, cz = (bb.min.z + bb.max.z)/2; parts.forEach(p => p.geo.translate(-cx, -bb.min.y, -cz));
+  return { parts, w:bb.max.x - bb.min.x, h:bb.max.y - bb.min.y, d:bb.max.z - bb.min.z, root, ctr:[cx, bb.min.y, cz] };
+}
 function loadAsset(key){
   return loadGltfP(FURN[key]).then(g => {
     g.scene.updateMatrixWorld(true);
-    const parts = [], bb = new THREE.Box3();
-    g.scene.traverse(o => { if (o.isMesh) { const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld); parts.push({ geo, mat:o.material }); } });
-    parts.forEach(p => { p.geo.computeBoundingBox(); bb.union(p.geo.boundingBox); });
-    const cx = (bb.min.x + bb.max.x)/2, cz = (bb.min.z + bb.max.z)/2;
-    parts.forEach(p => p.geo.translate(-cx, -bb.min.y, -cz));
-    ASSET[key] = { parts, w:bb.max.x - bb.min.x, h:bb.max.y - bb.min.y, d:bb.max.z - bb.min.z, root:g.scene, ctr:[cx, bb.min.y, cz] };
+    const all = []; g.scene.traverse(o => { if (o.isMesh) { const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld); if (o.material.map) o.material.map.anisotropy = Math.min(4, MAXANI); all.push({ geo, mat:o.material }); } });
+    if (VARIANTS[key]) { all.forEach((p, i) => { ASSET[key + '#' + i] = fitAsset([p], null); }); ASSET[key + '#n'] = all.length; }
+    else ASSET[key] = fitAsset(all, g.scene);
   }).catch(failMsg(key));
 }
+const vkey = key => { const n = ASSET[key + '#n']; if (!n) return null; return key + '#' + Math.floor(srand() * n); };
 
 const seats = [], tvs = [], clocks = [], dynObjs = [], furnGroups = [];
 function spawnDyn(key, x, y, z, rot){
@@ -575,23 +716,26 @@ function spawnDyn(key, x, y, z, rot){
 }
 const _rect = (cx, cz, w, d, rot) => { if (Math.round(rot / (Math.PI/2)) % 2 !== 0) { const t = w; w = d; d = t; } return [cx - w/2, cz - d/2, cx + w/2, cz + d/2]; };
 const _ov = (a, b, pad = 0.05) => !(a[2] + pad <= b[0] || b[2] + pad <= a[0] || a[3] + pad <= b[1] || b[3] + pad <= a[1]);
+const PI = Math.PI;
 
 class Room {
   constructor(r, y, ctx){ this.x0 = r.minx; this.x1 = r.maxx; this.z0 = r.minz; this.z1 = r.maxz; this.y = y; this.ctx = ctx; }
   get w(){ return this.x1 - this.x0; }
   get d(){ return this.z1 - this.z0; }
+  reserve(r){ this.ctx.placed.push([r.minx, r.minz, r.maxx, r.maxz]); }
+  free(r, pad = 0.05){ for (const p of this.ctx.placed) if (_ov(r, p, pad)) return false; return r[0] >= this.x0 - 1e-6 && r[1] >= this.z0 - 1e-6 && r[2] <= this.x1 + 1e-6 && r[3] <= this.z1 + 1e-6; }
+  addCollider(r, y0, y1){ colliders.push({ minx:r[0] + 0.03, maxx:r[2] - 0.03, minz:r[1] + 0.03, maxz:r[3] - 0.03, y0, y1 }); }
   put(key, cx, cz, rot, o = {}){
     const A = ASSET[key]; if (!A) return null;
     const check = o.check !== false, r = _rect(cx, cz, A.w, A.d, rot);
-    if (check) {
-      if (r[0] < this.x0 - 1e-6 || r[1] < this.z0 - 1e-6 || r[2] > this.x1 + 1e-6 || r[3] > this.z1 + 1e-6) return null;
-      for (const p of this.ctx.placed) if (_ov(r, p)) return null;
-    }
+    if (check) { if (!this.free(r)) return null; }
     const y = o.y !== undefined ? o.y : this.y + (o.zoff || 0);
+    const base = key.split('#')[0];
     if (DYN[key]) spawnDyn(key, cx, y, cz, rot); else this.ctx.items.push({ key, x:cx, y, z:cz, rot });
     if (check) this.ctx.placed.push(r);
+    if (SOLID[base] && check && o.solid !== false && !o.zoff) this.addCollider(r, y, y + A.h);
     const rec = { key, cx, cz, y, h:A.h, w:A.w, d:A.d, rot, ew:r[2] - r[0], ed:r[3] - r[1] };
-    if (SEAT_TOP[key]) { const fx = Math.sin(rot), fz = Math.cos(rot); seats.push({ x:cx, z:cz, yaw:rot, top:SEAT_TOP[key] + (y - 0.005), sx:cx + fx * (A.d/2 + 0.55), sz:cz + fz * (A.d/2 + 0.55), y }); }
+    if (SEAT_TOP[base] && check) { const fx = Math.sin(rot), fz = Math.cos(rot); seats.push({ key:base, w:A.w, d:A.d, x:cx, z:cz, yaw:rot, top:SEAT_TOP[base] + (y - 0.005), sx:cx + fx * (A.d/2 + 0.55), sz:cz + fz * (A.d/2 + 0.55), y }); }
     return rec;
   }
   at(key, fx, fz, rot, o){ return this.put(key, this.x0 + fx * this.w, this.z0 + fz * this.d, rot || 0, o); }
@@ -599,11 +743,12 @@ class Room {
     const A = ASSET[key]; if (!A) return null; const inset = o.inset !== undefined ? o.inset : 0.05;
     if (side === 'N' || side === 'S') {
       const cx = clamp(this.x0 + t * this.w, this.x0 + A.w/2 + inset, this.x1 - A.w/2 - inset);
-      return side === 'N' ? this.put(key, cx, this.z0 + A.d/2 + inset, 0, o) : this.put(key, cx, this.z1 - A.d/2 - inset, Math.PI, o);
+      return side === 'N' ? this.put(key, cx, this.z0 + A.d/2 + inset, 0, o) : this.put(key, cx, this.z1 - A.d/2 - inset, PI, o);
     }
     const cz = clamp(this.z0 + t * this.d, this.z0 + A.w/2 + inset, this.z1 - A.w/2 - inset);
-    return side === 'W' ? this.put(key, this.x0 + A.d/2 + inset, cz, Math.PI/2, o) : this.put(key, this.x1 - A.d/2 - inset, cz, -Math.PI/2, o);
+    return side === 'W' ? this.put(key, this.x0 + A.d/2 + inset, cz, PI/2, o) : this.put(key, this.x1 - A.d/2 - inset, cz, -PI/2, o);
   }
+  hang(key, side, t, y){ return this.wall(key, side, t, { zoff:y, check:false, inset:0.01 }); }
   row(key, side, count, o = {}){
     const A = ASSET[key]; if (!A) return []; const gap = o.gap !== undefined ? o.gap : 0.5, L = (side === 'N' || side === 'S') ? this.w : this.d, res = [];
     let pos = o.start !== undefined ? o.start : 0.3;
@@ -612,65 +757,374 @@ class Room {
   }
   front(host, key, gap = 0.4, side = 0){
     const A = ASSET[key]; if (!host || !A) return null; const th = host.rot, fx = Math.sin(th), fz = Math.cos(th), rx = Math.cos(th), rz = -Math.sin(th), dist = host.d/2 + gap + A.d/2;
-    return this.put(key, host.cx + fx * dist + rx * side, host.cz + fz * dist + rz * side, th + Math.PI);
+    return this.put(key, host.cx + fx * dist + rx * side, host.cz + fz * dist + rz * side, th + PI);
   }
   around(host, key, dirs = 'NSEW', gap = 0.08){
     const A = ASSET[key], out = []; if (!host || !A) return out; const d = A.d;
     for (const ch of dirs) {
       if (ch === 'N') out.push(this.put(key, host.cx, host.cz - host.ed/2 - gap - d/2, 0));
-      else if (ch === 'S') out.push(this.put(key, host.cx, host.cz + host.ed/2 + gap + d/2, Math.PI));
-      else if (ch === 'W') out.push(this.put(key, host.cx - host.ew/2 - gap - d/2, host.cz, Math.PI/2));
-      else out.push(this.put(key, host.cx + host.ew/2 + gap + d/2, host.cz, -Math.PI/2));
+      else if (ch === 'S') out.push(this.put(key, host.cx, host.cz + host.ed/2 + gap + d/2, PI));
+      else if (ch === 'W') out.push(this.put(key, host.cx - host.ew/2 - gap - d/2, host.cz, PI/2));
+      else out.push(this.put(key, host.cx + host.ew/2 + gap + d/2, host.cz, -PI/2));
     }
     return out;
   }
-  on(host, key, dx = 0, dz = 0, rot = 0){ if (!host || !ASSET[key]) return null; return this.put(key, host.cx + dx, host.cz + dz, rot, { check:false, y:host.y + host.h }); }
+  on(host, key, dx = 0, dz = 0, rot = 0, dy = 0){ if (!host || !ASSET[key]) return null; return this.put(key, host.cx + dx, host.cz + dz, rot, { check:false, y:host.y + host.h + dy }); }
+  // procedural saamaan ki jagah (model nahi): deewar se lagi ya khuli jagah, sab collision check ke saath
+  slot(side, t, w, d, o = {}){
+    const inset = o.inset !== undefined ? o.inset : 0.02; let cx, cz, rot;
+    if (side === 'N' || side === 'S') { cx = clamp(this.x0 + t * this.w, this.x0 + w/2 + inset, this.x1 - w/2 - inset); cz = side === 'N' ? this.z0 + d/2 + inset : this.z1 - d/2 - inset; rot = side === 'N' ? 0 : PI; }
+    else { cz = clamp(this.z0 + t * this.d, this.z0 + w/2 + inset, this.z1 - w/2 - inset); cx = side === 'W' ? this.x0 + d/2 + inset : this.x1 - d/2 - inset; rot = side === 'W' ? PI/2 : -PI/2; }
+    return this.slotAt(cx, cz, w, d, rot, o);
+  }
+  slotAt(cx, cz, w, d, rot, o = {}){
+    const r = _rect(cx, cz, w, d, rot); if (!this.free(r)) return null;
+    this.ctx.placed.push(r); const rec = { cx, cz, w, d, rot, y:this.y, ew:r[2] - r[0], ed:r[3] - r[1], h:o.h || 1 };
+    if (o.solid !== false) this.addCollider(r, this.y, this.y + (o.h || 1));
+    return rec;
+  }
+}
+// procedural dibbe: rec ke local frame mein (u = chaudai ke beech se, v = deewar/peeth se aage, y = farsh se oopar)
+function LB(rec, key, u0, u1, v0, v1, y0, y1, tile){
+  const f = [Math.sin(rec.rot), Math.cos(rec.rot)], r = [Math.cos(rec.rot), -Math.sin(rec.rot)], o = [rec.cx - f[0] * rec.d/2, rec.cz - f[1] * rec.d/2];
+  const P = (u, v) => [o[0] + r[0]*u + f[0]*v, o[1] + r[1]*u + f[1]*v], a = P(u0, v0), b = P(u1, v1);
+  pm(key, tile || 1).box(Math.min(a[0], b[0]), rec.y + y0, Math.min(a[1], b[1]), Math.max(a[0], b[0]), rec.y + y1, Math.max(a[1], b[1]));
+}
+function LC(rec, key, u, v, rad, y0, y1, seg){ const f = [Math.sin(rec.rot), Math.cos(rec.rot)], r = [Math.cos(rec.rot), -Math.sin(rec.rot)], o = [rec.cx - f[0] * rec.d/2, rec.cz - f[1] * rec.d/2]; pm(key, 1).cyl(o[0] + r[0]*u + f[0]*v, o[1] + r[1]*u + f[1]*v, rad, rec.y + y0, rec.y + y1, seg || 12); }
+const RUGS = ['rugA', 'rugB', 'rugC', 'rugD'];
+function rug(R, cx, cz, w, d, key){ if (cx - w/2 < R.x0 || cx + w/2 > R.x1 || cz - d/2 < R.z0 || cz + d/2 > R.z1) return; pm(key, 1).box(cx - w/2, R.y + 0.001, cz - d/2, cx + w/2, R.y + 0.012, cz + d/2); }
+
+/* ---- procedural saamaan ---- */
+function regBedSeat(b, topH, w){ const r = [Math.cos(b.rot), -Math.sin(b.rot)], off = w/2 + 0.6; seats.push({ key:'bed', lieOnly:true, w, d:b.d, x:b.cx, z:b.cz, yaw:b.rot + Math.PI/2, top:b.y + topH + 0.04, y:b.y, sx:b.cx - r[0]*off, sz:b.cz - r[1]*off }); }
+function bedP(R, side, t, fabricKey){
+  const b = R.slot(side, t, 1.75, 2.15, { h:0.65 }); if (!b) return null;
+  LB(b, 'darkwood', -0.88, 0.88, 0, 0.1, 0.0, 1.15); LB(b, 'darkwood', -0.88, 0.88, 0, 2.12, 0.22, 0.42);       // headboard + frame
+  LB(b, 'darkwood', -0.88, -0.8, 2.0, 2.12, 0, 0.55); LB(b, 'darkwood', 0.8, 0.88, 2.0, 2.12, 0, 0.55);
+  LB(b, 'mattress', -0.82, 0.82, 0.1, 2.08, 0.42, 0.62); LB(b, fabricKey, -0.84, 0.84, 0.85, 2.1, 0.55, 0.68);     // gadda + chadar
+  LB(b, 'mattress', -0.7, -0.08, 0.14, 0.58, 0.62, 0.76); LB(b, 'mattress', 0.08, 0.7, 0.14, 0.58, 0.62, 0.76);      // takiye
+  regBedSeat(b, 0.66, 1.75);
+  return b;
+}
+function nightstand(R, side, t){
+  const n = R.slot(side, t, 0.5, 0.42, { h:0.55 }); if (!n) return null;
+  LB(n, 'cabinet', -0.25, 0.25, 0, 0.42, 0.04, 0.55); LB(n, 'chrome', -0.03, 0.03, 0.42, 0.44, 0.36, 0.4);
+  LC(n, 'lampbase', 0, 0.2, 0.06, 0.55, 0.62, 10); LC(n, 'shade', 0, 0.2, 0.15, 0.62, 0.82, 12);
+  return n;
+}
+function wardrobe(R, side, t){
+  const w = R.slot(side, t, 1.6, 0.6, { h:2.1 }); if (!w) return null;
+  LB(w, 'cabinet', -0.8, 0.8, 0, 0.6, 0.03, 2.1); LB(w, 'darkwood', -0.01, 0.01, 0.6, 0.62, 0.1, 2.0); LB(w, 'chrome', -0.1, -0.07, 0.6, 0.64, 0.95, 1.15); LB(w, 'chrome', 0.07, 0.1, 0.6, 0.64, 0.95, 1.15);
+  return w;
+}
+function kitchenRun(R, side, t, len, skipC){
+  const k = R.slot(side, t, len, 0.62, { h:0.92 }); if (!k) return null;
+  const L = len; let u = -L/2;
+  LB(k, 'cabinet', -L/2, L/2, 0, 0.6, 0.08, 0.88); LB(k, 'darkwood', -L/2, L/2, 0.02, 0.58, 0, 0.08);
+  LB(k, 'top', -L/2, L/2, 0, 0.64, 0.88, 0.92);
+  // fridge
+  LB(k, 'fridge', -L/2, -L/2 + 0.78, 0, 0.7, 0.0, 1.85); LB(k, 'chrome', -L/2 + 0.7, -L/2 + 0.73, 0.7, 0.74, 0.95, 1.5); LB(k, 'darkwood', -L/2, -L/2 + 0.78, 0.7, 0.705, 1.18, 1.19);
+  // sink + nal
+  const su = -L/2 + L * 0.42; LB(k, 'sinkb', su - 0.4, su + 0.4, 0.08, 0.52, 0.915, 0.93); LB(k, 'chrome', su - 0.02, su + 0.02, 0.05, 0.08, 0.93, 1.18); LB(k, 'chrome', su - 0.02, su + 0.02, 0.05, 0.24, 1.16, 1.2);
+  // chulha
+  const cu = -L/2 + L * 0.8; LB(k, 'black', cu - 0.33, cu + 0.33, 0.02, 0.6, 0.92, 0.95);
+  [[-0.16, 0.16], [0.16, 0.16], [-0.16, 0.44], [0.16, 0.44]].forEach(([a, b]) => LC(k, 'burner', cu + a, b, 0.09, 0.95, 0.965, 10));
+  LB(k, 'fridge', cu - 0.31, cu + 0.31, 0.0, 0.58, 1.55, 1.7); LB(k, 'black', cu - 0.31, cu + 0.31, 0.0, 0.5, 1.7, 2.1);          // exhaust hood
+  // upar ki almariyan (khidki ki jagah chhod kar)
+  [[-L/2 + 0.8, su - 0.85], [su + 0.85, L/2]].forEach(([a, b]) => { if (b - a > 0.4) { LB(k, 'cabinet', a, b, 0, 0.34, 1.5, 2.2); LB(k, 'darkwood', a, b, 0.34, 0.345, 1.5, 2.2); } });
+  k.sinkU = su; k.stoveU = cu; k.len = L;
+  return k;
+}
+function toilet(R, side, t){
+  const c = R.slot(side, t, 0.42, 0.72, { h:0.85 }); if (!c) return null;
+  LB(c, 'white', -0.19, 0.19, 0.02, 0.2, 0.4, 0.86); LB(c, 'white', -0.17, 0.17, 0.18, 0.68, 0.0, 0.42); LB(c, 'white', -0.18, 0.18, 0.2, 0.66, 0.42, 0.46); LB(c, 'chrome', -0.03, 0.03, 0.04, 0.1, 0.86, 0.9);
+  return c;
+}
+function basin(R, side, t){
+  const c = R.slot(side, t, 0.62, 0.48, { h:0.9 }); if (!c) return null;
+  LB(c, 'white', -0.09, 0.09, 0.08, 0.28, 0, 0.74); LB(c, 'white', -0.3, 0.3, 0.0, 0.46, 0.74, 0.88); LB(c, 'sinkb', -0.2, 0.2, 0.05, 0.4, 0.875, 0.885); LB(c, 'chrome', -0.02, 0.02, 0.04, 0.07, 0.88, 1.08); LB(c, 'chrome', -0.02, 0.02, 0.04, 0.16, 1.06, 1.1);
+  return c;
+}
+function bathtub(R, side, t){
+  const c = R.slot(side, t, 1.7, 0.76, { h:0.58 }); if (!c) return null;
+  LB(c, 'white', -0.85, 0.85, 0, 0.76, 0.05, 0.56); LB(c, 'tubin', -0.78, 0.78, 0.07, 0.69, 0.5, 0.565); LB(c, 'chrome', -0.03, 0.03, 0.02, 0.06, 0.56, 0.9); LB(c, 'chrome', -0.03, 0.03, 0.02, 0.2, 0.88, 0.92);
+  return c;
+}
+function counterP(R, side, t, len, o = {}){        // reception / dukaan ka counter
+  const c = R.slot(side, t, len, o.d || 0.8, { h:1.1 }); if (!c) return null;
+  LB(c, o.mat || 'cabinet', -len/2, len/2, 0, o.d || 0.8, 0.0, 1.0); LB(c, 'top', -len/2 - 0.04, len/2 + 0.04, -0.04, (o.d || 0.8) + 0.06, 1.0, 1.06);
+  return c;
+}
+function hospBed(R, cx, cz, rot){
+  const b = R.slotAt(cx, cz, 1.0, 2.1, rot, { h:0.9 }); if (!b) return null;
+  LB(b, 'steel', -0.5, 0.5, 0, 0.05, 0.3, 1.05); LB(b, 'steel', -0.5, 0.5, 2.05, 2.1, 0.3, 0.8);                   // sir/paon ki rail
+  LB(b, 'steel', -0.5, -0.46, 0.05, 2.05, 0.55, 0.62); LB(b, 'steel', 0.46, 0.5, 0.05, 2.05, 0.55, 0.62);          // side rail
+  LB(b, 'steel', -0.45, 0.45, 0.1, 2.0, 0.28, 0.4); LB(b, 'mattress', -0.44, 0.44, 0.1, 2.0, 0.4, 0.55); LB(b, 'cloth', -0.44, 0.44, 0.7, 2.0, 0.55, 0.6); LB(b, 'mattress', -0.3, 0.3, 0.12, 0.55, 0.55, 0.66);
+  regBedSeat(b, 0.58, 1.0);
+  [[-0.45, 0.1], [0.45, 0.1], [-0.45, 2.0], [0.45, 2.0]].forEach(([u, v]) => LC(b, 'black', u, v, 0.04, 0, 0.28, 8));
+  return b;
+}
+function floorLamp(R, x, z){ if (x < R.x0 + 0.2 || x > R.x1 - 0.2 || z < R.z0 + 0.2 || z > R.z1 - 0.2) return; const r = [x - 0.2, z - 0.2, x + 0.2, z + 0.2]; if (!R.free(r)) return; R.ctx.placed.push(r);
+  pm('lampbase', 1).cyl(x, z, 0.14, R.y, R.y + 0.03, 12); pm('chrome', 1).cyl(x, z, 0.015, R.y, R.y + 1.55, 6); pm('shade', 1).cyl(x, z, 0.17, R.y + 1.4, R.y + 1.7, 14, false, 0.12); }
+function plinth(R, x, z, h, w){ const r = [x - w/2, z - w/2, x + w/2, z + w/2]; if (!R.free(r)) return null; R.ctx.placed.push(r); pm('marble', 1).box(r[0], R.y, r[1], r[2], R.y + h, r[3]); R.addCollider(r, R.y, R.y + h); return { cx:x, cz:z, y:R.y, h, w, d:w, rot:0 }; }
+function planter(R, x, z, key){ const m = vkey('anthurium'); if (!m) return null; return R.put(m, x, z, rr(0, 6.28)); }
+function addPlant(R, side, t){ const m = vkey('anthurium'); if (!m) return null; return R.wall(m, side, t, { inset:0.15 }); }
+
+/* ---- ghar ke kamre ---- */
+function layoutHouse(h, ctx){
+  const y = h.y, fs = h.frontSide, bs = h.backSide, pal = h.pal;
+  const LV = new Room(h.living, y, ctx), BD = new Room(h.bed, y, ctx), KT = new Room(h.kitchen, y, ctx), BT = new Room(h.bath, y, ctx);
+  h.reserves.forEach(r => { [LV, BD, KT, BT].forEach(R => R.reserve(r)); });
+  const fab = ['blanketA', 'blanketB', 'blanketC', 'blanketA'][pal], rugKey = RUGS[(pal + 1) % 4], rugKey2 = RUGS[(pal + 2) % 4];
+  // ---------- baithak ----------
+  const tvSide = 'W';
+  const desk = LV.wall('desk', tvSide, 0.5);
+  if (desk) { LV.on(desk, 'tv', 0, 0, desk.rot); LV.hang('wall_clock', tvSide, 0.5, 1.84); LV.on(desk, pal % 2 ? 'frame_s1' : 'frame_s2', 0.7, 0.1, desk.rot + 0.3); }
+  const f = desk ? [Math.sin(desk.rot), Math.cos(desk.rot)] : [1, 0];
+  if (desk) rug(LV, desk.cx + f[0] * 2.5, desk.cz, 2.6, 2.3, rugKey);
+  const sofaKey = ['sofa_02', 'sofa_03', 'sofa_01', 'sofa_02'][pal];
+  const sofa = desk && (LV.front(desk, sofaKey, 2.5) || LV.front(desk, 'sofa_02', 2.5));
+  const ct = desk && LV.front(desk, 'round_table', 1.05);
+  if (ct) { LV.on(ct, 'whale', 0, 0, rr(0, 6)); }
+  if (ct) { const lc = LV.around(ct, 'lounge_chair', 'N', 0.35)[0] || LV.around(ct, 'lounge_chair', 'S', 0.35)[0]; }
+  LV.put('lounge_chair', h.living.minx + (h.living.maxx - h.living.minx) * 0.78, (h.living.minz + h.living.maxz)/2 + (fs === 'N' ? 0.6 : -0.6), desk ? desk.rot + PI : 0);
+  // deewar ke saamaan: bookshelf, grandfather clock, mirror, tasveerein
+  const bk = LV.wall('bookshelf', bs, 0.43); if (bk) { LV.on(bk, 'bust', 0.2, 0, 0, 0); LV.on(bk, 'frame_s1', -0.35, 0, 0.2); }
+  LV.wall('grandfather_clock', 'E', 0.12);
+  LV.hang('mirror', bs, 0.82, 1.2); LV.hang('frame_f', bs, 0.62, 1.55); LV.hang('frame_f', 'E', 0.5, 1.5);
+  addPlant(LV, fs, 0.08); addPlant(LV, 'E', 0.9);
+  floorLamp(LV, h.living.maxx - 0.6, h.living.minz + (h.living.maxz - h.living.minz) * (fs === 'N' ? 0.15 : 0.85));
+  // ---------- bedroom ----------
+  rug(BD, (h.bed.minx + h.bed.maxx)/2, (bs === 'S' ? h.bed.maxz - 3.0 : h.bed.minz + 3.0), 2.4, 1.7, rugKey2);
+  const bed = bedP(BD, bs, 0.5, fab);
+  if (bed) { nightstand(BD, bs, 0.5 - 0.27 * 1 - 0.18 / 0.1 * 0); }
+  const bw = h.bed.maxx - h.bed.minx; const bt = (bed ? (bed.cx - BD.x0) / BD.w : 0.5);
+  nightstand(BD, bs, bt - (0.88 + 0.25 + 0.06) / BD.w); nightstand(BD, bs, bt + (0.88 + 0.25 + 0.06) / BD.w);
+  wardrobe(BD, 'W', fs === 'N' ? 0.12 : 0.88) || wardrobe(BD, 'W', 0.5);
+  BD.hang('frame_f', bs, bt, 1.65); BD.hang('mirror', 'W', 0.7, 1.15);
+  const dk = BD.wall('desk', fs === 'N' ? 'N' : 'S', 0.5); if (dk) { BD.on(dk, 'stationery', 0.4, 0, 0); BD.on(dk, 'alarm_clock', -0.5, 0, 0.3); BD.front(dk, 'dining_chair', 0.05); }
+  addPlant(BD, bs, 0.95);
+  // ---------- kitchen ----------
+  const kLen = (h.kitchen.maxx - h.kitchen.minx) - 0.5;
+  const run = kitchenRun(KT, bs, 0.5, kLen);
+  const dt = KT.at('wood_table', 0.5, 0.52, 0, { }); 
+  if (dt) { KT.around(dt, 'dining_chair', 'NS'); KT.around(dt, 'dining_chair', 'E'); KT.on(dt, vkey('bananas'), -0.25, 0, rr(0, 3)); KT.on(dt, vkey('wine'), 0.3, 0.1); KT.on(dt, vkey('wine'), 0.4, -0.1); KT.on(dt, 'stationery', 0, 0.2, 0.5); }
+  if (run) { const f2 = [Math.sin(run.rot), Math.cos(run.rot)], r2 = [Math.cos(run.rot), -Math.sin(run.rot)];
+    const at = (u, v, dy) => ({ cx:run.cx - f2[0] * run.d/2 + r2[0]*u + f2[0]*v, cz:run.cz - f2[1] * run.d/2 + r2[1]*u + f2[1]*v, y:run.y + 0.92 + dy, h:0, rot:run.rot });
+    const put = (k, u, v) => { const p = at(u, v, 0); if (k) KT.put(k, p.cx, p.cz, run.rot, { check:false, y:p.y }); };
+    put(vkey('bananas'), -run.len/2 + 1.35, 0.3); put(vkey('cans'), -run.len/2 + 1.1, 0.2); put(vkey('cans'), -run.len/2 + 1.22, 0.3); put(vkey('cans'), -run.len/2 + 1.3, 0.18);
+    put('alarm_clock', run.len/2 - 0.45, 0.2); }
+  KT.hang('wall_clock', fs, 0.5, 1.9);
+  // ---------- bathroom ----------
+  bathtub(BT, bs, 0.5); toilet(BT, 'E', fs === 'N' ? 0.2 : 0.8); const bs1 = basin(BT, fs, 0.5) || basin(BT, 'W', 0.5);
+  BT.hang('mirror', fs, 0.5, 1.3);
+  rug(BT, (h.bath.minx + h.bath.maxx)/2, (h.bath.minz + h.bath.maxz)/2, 1.3, 0.8, 'rugD');
+}
+function layoutYard(h, ctx){
+  const c = h.compound, Y = new Room(c, 0, ctx), r = h.rect, Fr = h.front === 'N';
+  Y.reserve({ minx:r.x0 - 0.5, maxx:r.x1 + 0.5, minz:r.z0 - 0.5, maxz:r.z1 + 0.5 }); Y.reserve({ minx:h.cx - 1.1, maxx:h.cx + 1.1, minz:c.minz, maxz:c.maxz });
+  const frontZ = Fr ? r.z0 : r.z1, back = Fr ? 'S' : 'N';
+  // pichwade mein fire pit + 2 chairein
+  const fp = Y.at('firepit', 0.3 + srand() * 0.1, Fr ? 0.93 : 0.07, 0); if (fp) { Y.put('monobloc', fp.cx - 1.3, fp.cz, PI/2); Y.put('monobloc', fp.cx + 1.3, fp.cz, -PI/2); Y.put('monobloc', fp.cx, fp.cz + (Fr ? -1.1 : 1.1), Fr ? 0 : PI); }
+  Y.wall('barrel', back, 0.82); Y.wall('barrel', back, 0.9); Y.wall('box', back, 0.12); Y.on(Y.wall('box', back, 0.2), 'box', 0.02, 0, 0.5);
+  // saamne aangan mein baithne ki jagah
+  const tb = Y.put('round_table', h.cx + 4.6, Fr ? r.z0 - 2.4 : r.z1 + 2.4, 0); if (tb) { Y.around(tb, 'monobloc', 'NS', 0.1); Y.around(tb, 'monobloc', 'E', 0.1); }
+  Y.put(vkey('anthurium'), h.cx - 1.9, Fr ? r.z0 - 0.7 : r.z1 + 0.7, 0); Y.put(vkey('anthurium'), h.cx + 1.9, Fr ? r.z0 - 0.7 : r.z1 + 0.7, 0);
+  for (let i = 0; i < 9; i++) { const nx = vkey('nettle'); if (nx) Y.put(nx, c.minx + 0.7 + srand() * (c.maxx - c.minx - 1.4), Fr ? c.minz + 0.7 + srand() * 1.0 : c.maxz - 0.7 - srand() * 1.0, rr(0, 6.28), { check:false }); }
+  // bijli ka box ghar ki bahari deewar par
+  const A = ASSET.powerbox; if (A) Y.put('powerbox', h.cx + 2.6, Fr ? r.z0 - A.d/2 - 0.01 : r.z1 + A.d/2 + 0.01, Fr ? PI : 0, { check:false, y:1.2 });
 }
 
-const pickSofa = () => ['sofa_02', 'sofa_03', 'sofa_01'][Math.floor(srand() * 3)];
-function layoutLiving(R){
-  const desk = R.wall('desk', 'W', 0.5);
-  if (desk) { R.on(desk, 'tv', 0, 0, desk.rot); R.wall('wall_clock', 'W', 0.5, { zoff:1.84, check:false }); }
-  const sofa = desk && (R.front(desk, pickSofa(), 2.5) || R.front(desk, 'sofa_02', 2.5));
-  if (desk) R.front(desk, 'round_table', 1.0);
-  R.wall('lounge_chair', 'E', 0.25);
-  R.wall('grandfather_clock', 'E', 0.8);
-  R.wall('sofa_01', 'N', 0.5) || R.wall('sofa_01', 'S', 0.5);
+/* ============ 7b. MATERIAL, BADI IMAARATON KE KAMRE, SADAK KA SAAMAN ============ */
+let floorY = 0;
+const MAT = {
+  floor: pbr2('raw_wooden_floor_01', { tint:0xd8c3a8, rough:0.7, po:1 }), ceil: texStd(PLASTER, 0.95), tile: texStd(TILE, 0.3, 1), path: texStd(FLAG, 0.95, 2),
+  road: pbr2('clean_asphalt', { rough:0.92, po:1 }), anti: pbr2('dashed_anti_skid_tiles', { rough:0.8, po:1 }), rubber: pbr2('rubber_tiles', { rough:0.6, po:1 }),
+  conc1: pbr2('concrete_wall_001'), conc2: pbr2('concrete_wall_004'), lin: PAL.map(c => pbr2('white_stucco', { tint:c, rough:0.95 })),
+  linB: { tower: pbr2('concrete_wall_001', { tint:0xe6ecf2 }), hospital: pbr2('white_stucco', { tint:0xe9f1f5, rough:0.9 }), mall: pbr2('white_stucco', { tint:0xf1e4cc, rough:0.9 }) },
+  fac: { tower: pbr2('concrete_wall_004', { tint:0xc3ced9 }), hospital: pbr2('white_stucco', { tint:0xe2e9ee }), mall: BRICK_MATS[2] },
+  roof: [plain(0x6b3a2c, 0.85), plain(0x4d4f57, 0.85), pbr2('rusty_metal_04', { rough:0.75 })],
+  blue: pbr2('blue_metal_plate', { rough:0.45, metal:0.35 }), steel: plain(0xb9bec4, 0.3, 0.85),
+};
+const PMAT = {
+  darkwood: plain(0x5a3b24, 0.6), cabinet: pbr2('coated_pine', { rough:0.55 }), top: plain(0x2a2b2e, 0.35, 0.1), white: plain(0xf2f2f0, 0.3), chrome: plain(0xcfd3d8, 0.25, 0.9),
+  fridge: plain(0xdfe3e6, 0.35, 0.6), black: plain(0x18181a, 0.45), mattress: plain(0xf3efe6, 0.95), pillow: plain(0xeee8dc, 0.95),
+  blanketA: pbr2('denim_fabric', { rough:1 }), blanketB: pbr2('curly_teddy_checkered', { rough:1 }), blanketC: pbr2('velour_velvet', { rough:1 }),
+  rugA: pbr2('curly_teddy_checkered', { rough:1 }), rugB: pbr2('hessian_230', { rough:1 }), rugC: pbr2('velour_velvet', { rough:1 }), rugD: pbr2('denim_fabric', { rough:1 }),
+  curtA: pbr2('velour_velvet', { tint:0xe8d0c0, rough:1 }), curtB: pbr2('denim_fabric', { tint:0xd8e4f0, rough:1 }), curtC: pbr2('hessian_230', { rough:1 }),
+  lampbase: plain(0x3a3a3c, 0.4, 0.6), shade: new THREE.MeshStandardMaterial({ color:C(0xf6e9c8), emissive:C(0xf3dca0), emissiveIntensity:0.55, roughness:0.9 }),
+  sinkb: plain(0x9aa0a6, 0.25, 0.9), burner: plain(0x2a2a2c, 0.5, 0.4), tubin: plain(0x7fb3d9, 0.1), steel: MAT.steel, cloth: plain(0xf6f6f6, 0.9), marble: plain(0xe9e6df, 0.4), hosp: plain(0x9fc9dc, 0.95),
+  car0: plain(0xb3262b, 0.35, 0.5), car1: plain(0x2c5f9e, 0.35, 0.5), car2: plain(0xe8e8e4, 0.35, 0.5), car3: plain(0x2f3b33, 0.35, 0.5), car4: plain(0xd9a421, 0.35, 0.5), tire: plain(0x141414, 0.8),
+  cglass: new THREE.MeshStandardMaterial({ color:0x1b242e, roughness:0.08, metalness:0.2 }), redl: new THREE.MeshBasicMaterial({ color:0xd93030 }), headl: new THREE.MeshBasicMaterial({ color:0xfff0c0 }),
+  pole: plain(0x3a3d42, 0.5, 0.6), lred: new THREE.MeshBasicMaterial({ color:0xff3a2a }), lyel: new THREE.MeshBasicMaterial({ color:0xffc83a }), lgrn: new THREE.MeshBasicMaterial({ color:0x3aff6a }),
+  bench: pbr2('coated_pine', { rough:0.6, tint:0xcfa070 }),
+};
+function buildAllStatic(){
+  G.brick.forEach((mb, i) => mb.mesh(BRICK_MATS[i]));
+  G.floor.mesh(MAT.floor, false, true); G.ceil.mesh(MAT.ceil, false, true); G.tile.mesh(MAT.tile, false, true); G.path.mesh(MAT.path, false, true);
+  G.road.mesh(MAT.road, false, true); G.anti.mesh(MAT.anti, false, true); G.rubber.mesh(MAT.rubber, false, true);
+  G.dash.mesh(new THREE.MeshStandardMaterial({ color:C(0xf2f2ee), roughness:0.6, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3 }), false, true);
+  G.curb.mesh(new THREE.MeshStandardMaterial({ color:C(0x7b7b7e), roughness:0.9, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 }), false, true);
+  G.frame.mesh(plain(0xf4f4f2, 0.5), false, false);
+  G.glass.mesh(new THREE.MeshStandardMaterial({ color:0xcfe3ff, roughness:0.05, transparent:true, opacity:0.18, depthWrite:false }), false, false);
+  G.bulb.mesh(new THREE.MeshBasicMaterial({ color:0xfff1d0 }), false, false);
+  G.trim.mesh(plain(0xe9e5da, 0.85), true, true); G.stone.mesh(plain(0x9a978f, 0.85), true, true);
+  G.conc1.mesh(MAT.conc1, true, true); G.conc2.mesh(MAT.conc2, true, true);
+  G.lin.forEach((mb, i) => mb.mesh(MAT.lin[i], false, true));
+  G.roof.forEach((mb, i) => mb.mesh(MAT.roof[i], true, true));
+  for (const k in G.fac) { G.fac[k].mesh(MAT.fac[k], true, true); G.linB[k].mesh(MAT.linB[k], false, true); }
 }
-function layoutBack(R, backSide){
-  R.wall('day_bed', backSide, 0.82);
-  R.wall('ladder', 'E', 0.15);
-  const t = R.at('wood_table', 0.3, 0.5, 0);
-  if (t) { R.around(t, 'dining_chair', 'NSEW'); R.on(t, 'alarm_clock', -0.3, 0); R.on(t, 'stationery', 0.25, 0.05); R.on(t, 'pocket_watch', 0, -0.12); }
-  R.wall('wall_clock', backSide, 0.5, { zoff:1.9, check:false });
+buildAllStatic();
+
+/* ---- lift: cabin + darwaze ke panel (chalne wale mesh) ---- */
+LIFTS.forEach(L => {
+  const grp = new THREE.Group(); scene.add(grp); L.cabinGroup = grp;
+  [[L.cabin.cf, MAT.steel], [L.cabin.cm, MAT.blue], [L.cabin.rail, MAT.steel], [L.cabin.lamp, new THREE.MeshBasicMaterial({ color:0xfff4d0 })]].forEach(([mb, mat]) => { const m = mb.mesh(mat, true, true); if (m) { scene.remove(m); grp.add(m); } });
+  L.panels.forEach(p => { p.mesh = p.mb.mesh(MAT.steel, true, true); });
+  grp.position.y = L.y; interiorLights.push(L.light);
+});
+
+/* ============ 8. BADI IMAARATON KA FURNITURE ============ */
+const stockKinds = ['cans', 'bananas', 'wine', 'box'];
+function stock(R, sh, kinds, per){                                  // shelf par saamaan (alag-alag kism)
+  if (!sh) return; const f = [Math.sin(sh.rot), Math.cos(sh.rot)], r = [Math.cos(sh.rot), -Math.sin(sh.rot)];
+  [0.12, 0.62, 1.14, 1.64].forEach((ly, li) => { const k = kinds[(li + Math.floor(srand() * 3)) % kinds.length]; const n = (k === 'box' ? 2 : per || 4);
+    for (let j = 0; j < n; j++) { const u = (j - (n - 1)/2) * (k === 'box' ? 0.5 : 0.22) + rr(-0.03, 0.03), key = k === 'box' ? 'box' : vkey(k); if (!key) continue;
+      R.put(key, sh.cx + r[0]*u, sh.cz + r[1]*u, sh.rot + rr(-0.25, 0.25), { check:false, y:sh.y + ly + 0.025 }); } });
 }
-function layoutTower(R){
-  R.row('wall_clock', 'N', 3, { gap:6, start:2, zoff:2.4, check:false });
-  R.wall('grandfather_clock', 'W', 0.05);
-  R.row('sofa_01', 'E', 2, { gap:0.8, start:1 });
-  const A = ASSET.desk; if (!A) return;
-  const sx = A.w + 1.4, sy = A.d + 2.4, cols = Math.max(1, Math.floor((R.w - 5) / sx)), rows = Math.max(1, Math.floor((R.d - 6) / sy)); let n = 0;
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-    if (n >= 16) return;
-    const d = R.put('desk', R.x0 + 2.5 + A.w/2 + i * sx, R.z0 + 3 + j * sy, 0); if (!d) continue; n++;
-    R.around(d, 'dining_chair', 'S', 0.05); R.on(d, 'stationery', 0.5, 0); if ((i + j) % 2 === 0) R.on(d, 'alarm_clock', -0.6, 0);
+function liftZone(L){
+  const s = L.rect, hz = 1.7, d = 3.2;
+  if (L.face === 'S') return { minx:s.minx - 0.4, maxx:s.maxx + 0.4, minz:s.maxz, maxz:s.maxz + d };
+  if (L.face === 'N') return { minx:s.minx - 0.4, maxx:s.maxx + 0.4, minz:s.minz - d, maxz:s.minz };
+  if (L.face === 'E') return { minx:s.maxx, maxx:s.maxx + d, minz:s.minz - 0.4, maxz:s.maxz + 0.4 };
+  return { minx:s.minx - d, maxx:s.minx, minz:s.minz - 0.4, maxz:s.maxz + 0.4 };
+}
+function baseReserve(b, R){
+  const L = b.lift, h = b.hole, r = b.room; R.reserve({ minx:h.minx - 0.1, maxx:h.maxx + 0.1, minz:h.minz - 0.1, maxz:h.maxz + 0.1 }); R.reserve(liftZone(L));
+  b.doors.forEach(d => { const c = d.c, w = 2.6;
+    if (d.side === 'S') R.reserve({ minx:c - w, maxx:c + w, minz:r.maxz - 3.2, maxz:r.maxz }); if (d.side === 'N') R.reserve({ minx:c - w, maxx:c + w, minz:r.minz, maxz:r.minz + 3.2 });
+    if (d.side === 'W') R.reserve({ minx:r.minx, maxx:r.minx + 3.2, minz:c - w, maxz:c + w }); if (d.side === 'E') R.reserve({ minx:r.maxx - 3.2, maxx:r.maxx, minz:c - w, maxz:c + w }); });
+}
+function cooler(R, side, t){ const c = R.slot(side, t, 0.4, 0.4, { h:1.1 }); if (!c) return null; LB(c, 'white', -0.2, 0.2, 0, 0.4, 0, 0.95); LB(c, 'tubin', -0.14, 0.14, 0.06, 0.34, 0.95, 1.4); LB(c, 'chrome', -0.03, 0.03, 0.4, 0.43, 0.7, 0.8); return c; }
+function deskSet(R, x, z, rot, withTv){ const d = R.put('desk', x, z, rot); if (!d) return null; R.front(d, 'dining_chair', 0.05); if (srand() < 0.7) R.on(d, 'stationery', 0.5, 0, rot); if (srand() < 0.4) R.on(d, 'alarm_clock', -0.6, 0, rot); return d; }
+function layoutTowerFloor(b, i, R){
+  baseReserve(b, R); const kinds = ['lobby', 'office', 'office', 'meeting', 'archive', 'canteen', 'exec'], kind = kinds[Math.min(i, kinds.length - 1)];
+  const cx = (R.x0 + R.x1)/2, cz = (R.z0 + R.z1)/2;
+  if (kind === 'lobby') {
+    const rc = counterP(R, 'W', 0.5, 4.6, { d:0.8 }); R.hang('frame_f', 'W', 0.32, 1.75); R.hang('frame_f', 'W', 0.68, 1.75); R.hang('wall_clock', 'W', 0.5, 2.7);
+    if (rc) { R.on(rc, 'alarm_clock', 0, 0.2, rc.rot - PI/2, -0.04); R.on(rc, 'stationery', 1.5, 0.15, 0, -0.04); }
+    const pl = plinth(R, R.x1 - 2.2, R.z0 + 2.4, 0.9, 1.4); if (pl) R.put('whale', pl.cx, pl.cz, -0.6, { check:false, y:pl.y + pl.h });
+    const pb = plinth(R, R.x0 + 2.2, R.z1 - 2.4, 1.1, 0.7); if (pb) R.on(pb, 'bust', 0, 0, 0.5, 0);
+    const s1 = R.wall('sofa_03', 'E', 0.3), s2 = R.wall('sofa_02', 'E', 0.62); [s1, s2].forEach((s, k) => { if (!s) return; const t = R.front(s, 'round_table', 0.6); if (t && k === 0) R.on(t, vkey('wine'), 0, 0.05); if (t && k === 1) R.on(t, vkey('bananas'), 0, 0.05); });
+    R.put('lounge_chair', R.x1 - 4.6, R.z0 + (R.z1 - R.z0) * 0.46, PI/2 * 1.0 + PI/2); rug(R, R.x1 - 3.2, R.z0 + (R.z1 - R.z0) * 0.46, 4.2, 6.0, 'rugC');
+    R.wall('bookshelf', 'N', 0.12); R.wall('bookshelf', 'N', 0.88); R.hang('mirror', 'N', 0.3, 1.5); R.hang('frame_f', 'N', 0.72, 1.6);
+    addPlant(R, 'S', 0.08); addPlant(R, 'S', 0.92); addPlant(R, 'E', 0.05); addPlant(R, 'W', 0.95);
+    floorLamp(R, R.x1 - 0.7, R.z1 - 0.9); floorLamp(R, R.x0 + 0.7, R.z0 + 4.2);
+    // beech mein baithne ka tapu: do sofe aamne-saamne, beech mein table, neeche ghaas jaisi dari
+    rug(R, cx - 3.2, cz + 2.6, 4.6, 6.2, 'rugB'); const i1 = R.put('sofa_01', cx - 3.2, cz - 0.1, 0); if (i1) { R.front(i1, 'round_table', 0.6); R.put('sofa_02', cx - 3.2, cz + 5.2, PI); }
+    R.put('lounge_chair', cx - 6.2, cz + 2.6, PI/2); R.put('lounge_chair', cx - 0.4, cz + 2.6, -PI/2); const pl2 = plinth(R, cx + 4.2, cz - 1.5, 1.0, 0.8); if (pl2) R.on(pl2, 'bust', 0, 0, 1.2, 0);
+    cooler(R, 'N', 0.28); cooler(R, 'W', 0.16); R.row('monobloc', 'S', 3, { gap:0.5, start:6.5 }); R.hang('wall_clock', 'S', 0.5, 2.8);
+  } else if (kind === 'office') {
+    const A = ASSET.desk; if (!A) return; const sx = A.w + 1.5, sy = A.d + 2.6; let n = 0;
+    for (let rz = 0; rz < 3; rz++) for (let cx2 = 0; cx2 < 4; cx2++) { const x = R.x0 + 2.6 + A.w/2 + cx2 * sx, z = R.z0 + 4.2 + rz * (sy + 0.3); const d = deskSet(R, x, z, 0); if (d) n++; }
+    R.row('bookshelf', 'W', 2, { gap:1.2, start:3.0 }); R.row('wall_clock', 'N', 2, { gap:9, start:4, zoff:2.7, check:false, inset:0.01 });
+    R.wall('box', 'E', 0.8); R.wall('box', 'E', 0.84); addPlant(R, 'S', 0.07); addPlant(R, 'S', 0.93); addPlant(R, 'E', 0.15); R.hang('frame_f', 'E', 0.45, 1.8); R.hang('frame_f', 'W', 0.18, 1.8);
+    const co = R.wall('dining_chair', 'E', 0.55); if (co) R.put('round_table', co.cx - 0.9, co.cz, 0);
+    cooler(R, 'N', 0.3); cooler(R, 'N', 0.7); R.row('shelves', 'S', 3, { gap:0.4, start:3 }).forEach(sh => stock(R, sh, ['box', 'cans'], 3)); R.put('sofa_01', R.x1 - 2.2, R.z1 - 6.5, -PI/2); R.put('round_table', R.x1 - 4.4, R.z1 - 6.5, 0); R.hang('mirror', 'S', 0.7, 1.6);
+  } else if (kind === 'meeting') {
+    for (let k = 0; k < 4; k++) { const d = R.put('desk', cx + (k - 1.5) * 2.1, cz, 0); if (d) { R.front(d, 'dining_chair', 0.15); const bk = R.put('dining_chair', d.cx, d.cz - d.d/2 - 0.2, 0); } }
+    const hd = R.put('desk', cx, cz - 2.2, PI); if (hd) { R.on(hd, 'tv', 0, 0, PI); }
+    R.wall('bookshelf', 'W', 0.2); R.wall('bookshelf', 'W', 0.8); R.hang('frame_f', 'E', 0.3, 1.8); R.hang('mirror', 'E', 0.7, 1.6); rug(R, cx, cz, 9.5, 4.5, 'rugB');
+    addPlant(R, 'N', 0.1); addPlant(R, 'N', 0.9); R.hang('wall_clock', 'N', 0.5, 2.8); floorLamp(R, R.x1 - 0.7, R.z1 - 0.7);
+  } else if (kind === 'archive') {
+    for (let rz = 0; rz < 3; rz++) { const row = R.row('shelves', 'N', 6, { gap:0.35, start:2.5 }); if (rz === 0) row.forEach(s => stock(R, s, ['box', 'cans'], 3)); break; }
+    for (let k = 0; k < 5; k++) { const sh = R.put('shelves', R.x0 + 4 + k * 3.4, cz + 1.2, PI); if (sh) stock(R, sh, ['box', 'cans', 'wine'], 3); const s2 = R.put('shelves', R.x0 + 4 + k * 3.4, cz - 0.9, 0); if (s2) stock(R, s2, ['box', 'cans'], 3); }
+    deskSet(R, R.x1 - 3.5, R.z1 - 3, PI); R.wall('ladder', 'W', 0.5); R.wall('box', 'S', 0.3); R.wall('box', 'S', 0.36); R.wall('barrel', 'S', 0.6); R.hang('wall_clock', 'S', 0.5, 2.8); addPlant(R, 'E', 0.5);
+  } else if (kind === 'canteen') {
+    let n = 0; for (let rz = 0; rz < 3; rz++) for (let c2 = 0; c2 < 4; c2++) { const t = R.put('round_table', R.x0 + 3.5 + c2 * 4.6, R.z0 + 5 + rz * 5, 0); if (t) { R.around(t, 'monobloc', 'NSEW', 0.12); n++; if (n % 2) R.on(t, vkey('bananas'), 0, 0.05); else R.on(t, vkey('wine'), 0.1, 0); } }
+    R.row('sofa_01', 'W', 2, { gap:1.5, start:3 }); counterP(R, 'N', 0.5, 5.0, { d:0.85 }); R.hang('frame_f', 'N', 0.2, 1.8); addPlant(R, 'S', 0.1); addPlant(R, 'S', 0.9); R.hang('wall_clock', 'E', 0.5, 2.7);
+  } else {  // exec
+    const dk = R.put('desk', cx, R.z0 + 3.2, 0); if (dk) { R.put('lounge_chair', dk.cx, dk.cz - 1.2, 0); R.on(dk, 'whale', 0.0, 0.0, 0.5, 0); }
+    rug(R, cx, cz + 2, 8, 6, 'rugC'); const s = R.put('sofa_03', cx, cz + 3.8, PI); if (s) { R.front(s, 'round_table', 0.9); } R.put('lounge_chair', cx - 3.2, cz + 1.6, PI/2); R.put('lounge_chair', cx + 3.2, cz + 1.6, -PI/2);
+    R.wall('bookshelf', 'W', 0.3); R.wall('bookshelf', 'W', 0.6); R.wall('bookshelf', 'E', 0.3); R.wall('bookshelf', 'E', 0.6); R.hang('mirror', 'N', 0.2, 1.5); R.hang('frame_f', 'N', 0.8, 1.7);
+    const pb = plinth(R, R.x0 + 1.8, R.z1 - 1.8, 1.0, 0.7); if (pb) R.on(pb, 'bust', 0, 0, 2.2, 0); addPlant(R, 'S', 0.5); floorLamp(R, cx - 4.6, cz + 4.4); floorLamp(R, cx + 4.6, cz + 4.4);
   }
 }
-function layoutMall(R){
-  R.row('sofa_03', 'N', 4, { gap:1.0, start:1 }); R.row('sofa_02', 'S', 4, { gap:1.0, start:1 });
-  R.row('wall_clock', 'W', 2, { gap:8, start:3, zoff:2.4, check:false });
-  R.wall('grandfather_clock', 'W', 0.5);
-  let n = 0;
-  for (let z = R.z0 + 4; z < R.z1 - 4; z += 3.4) for (let x = R.x0 + 4; x < R.x1 - 4; x += 3.4) {
-    if (n >= 14) return; const t = R.put('round_table', x, z, 0); if (!t) continue; n++;
-    R.around(t, 'dining_chair', 'NSEW'); if (n % 3 === 0) R.on(t, 'alarm_clock');
+function layoutHospitalFloor(b, i, R){
+  baseReserve(b, R); const cx = (R.x0 + R.x1)/2, cz = (R.z0 + R.z1)/2;
+  if (i === 0) {
+    counterP(R, 'N', 0.35, 5.0, { d:0.85 }); R.hang('frame_f', 'N', 0.35, 1.9); R.hang('wall_clock', 'N', 0.62, 2.7);
+    const ph = counterP(R, 'N', 0.8, 3.6, { d:0.8 }); R.row('shelves', 'E', 3, { gap:0.3, start:6.0 }).forEach(s => stock(R, s, ['cans', 'box'], 4));
+    for (let r = 0; r < 3; r++) R.row('monobloc', 'S', 7, { gap:0.25, start:2.5 + 0 });
+    for (let r = 0; r < 2; r++) for (let c2 = 0; c2 < 6; c2++) { const ch = R.put('monobloc', R.x0 + 6 + c2 * 0.9, cz + 1 + r * 1.6, PI); }
+    R.put('round_table', R.x0 + 11.5, cz + 2, 0); addPlant(R, 'W', 0.1); addPlant(R, 'W', 0.9); addPlant(R, 'S', 0.5); R.hang('mirror', 'S', 0.3, 1.6); R.hang('frame_f', 'S', 0.7, 1.8);
+    const pb = plinth(R, R.x1 - 1.6, R.z1 - 1.6, 1.0, 0.7); if (pb) R.on(pb, 'bust', 0, 0, 3.5, 0);
+  } else {
+    const rows = i === 1 ? 8 : 6; for (let k = 0; k < rows; k++) { const x = R.x0 + 3.2 + (k % 4) * 3.4, z = k < 4 ? R.z0 + 1.8 : R.z1 - 1.8, rot = k < 4 ? PI : 0;
+      const bd = hospBed(R, x + (k < 4 ? 0 : 0), z + (k < 4 ? 0.9 : -0.9), k < 4 ? 0 : PI); if (bd) { const cab = R.slotAt(x + 0.9, z + (k < 4 ? 0.3 : -0.3), 0.45, 0.45, 0, { h:0.55 }); if (cab) { LB(cab, 'white', -0.22, 0.22, 0, 0.45, 0, 0.55); LB(cab, 'steel', -0.22, 0.22, 0, 0.45, 0.55, 0.58); } if (cab && srand() < 0.5) R.put('alarm_clock', cab.cx, cab.cz, 0, { check:false, y:cab.y + 0.58 }); } }
+    for (let k = 0; k < 4; k++) { const z = R.z0 + 1.8, x = R.x0 + 2.2 + k * 3.4; pm('hosp', 1).box(x + 1.7 - 0.02, R.y + 0.0, z - 0.2, x + 1.7 + 0.02, R.y + 2.0, z + 2.6); }
+    for (let k = 0; k < 4; k++) hospBed(R, R.x0 + 5.5 + k * 3.4, cz + 0.2, PI/2 * 0 + (k % 2 ? PI : 0));
+    cooler(R, 'N', 0.62); const ns = counterP(R, 'W', 0.5, 3.6, { d:0.8 }); R.hang('frame_f', 'W', 0.2, 1.8);
+    counterP(R, 'S', 0.55, 4.4, { d:0.8 }); R.hang('wall_clock', 'S', 0.55, 2.7); const dk = R.put('desk', R.x1 - 3.5, cz, -PI/2); if (dk) R.front(dk, 'dining_chair', 0.05);
+    R.wall('bookshelf', 'E', 0.12); R.wall('box', 'E', 0.9); addPlant(R, 'E', 0.35); addPlant(R, 'W', 0.5); R.hang('frame_f', 'E', 0.55, 1.8); R.row('monobloc', 'W', 4, { gap:0.3, start:4.5 });
   }
 }
-function layoutClinic(R){
-  R.row('day_bed', 'N', 14, { gap:1.2, start:1 }); R.row('day_bed', 'S', 14, { gap:1.2, start:1 });
-  R.row('wall_clock', 'E', 2, { gap:6, start:2, zoff:2.4, check:false });
-  const d = R.at('desk', 0.5, 0.5, 0); if (d) { R.around(d, 'dining_chair', 'S', 0.05); R.on(d, 'stationery', 0.4, 0); }
-  R.row('dining_chair', 'W', 5, { gap:0.5, start:3 });
+function layoutMallFloor(b, i, R){
+  baseReserve(b, R); const cx = (R.x0 + R.x1)/2, cz = (R.z0 + R.z1)/2;
+  if (i === 0) {
+    const nrow = R.row('shelves', 'N', 7, { gap:0.5, start:2.0 }); nrow.forEach((s, k) => stock(R, s, [stockKinds[k % 4], stockKinds[(k + 1) % 4], stockKinds[(k + 2) % 4]], 4));
+    const srow = R.row('shelves', 'S', 7, { gap:0.5, start:2.0 }); srow.forEach((s, k) => stock(R, s, [stockKinds[(k + 2) % 4], stockKinds[(k + 3) % 4], 'cans'], 4));
+    for (let k = 0; k < 3; k++) { const ctr = counterP(R, 'N', 0.2 + k * 0.3, 2.6, { d:0.7, mat:'darkwood' }); }
+    const c1 = R.slotAt(cx - 2, cz + 0.4, 3.0, 0.8, 0, { h:1.1 }); if (c1) { LB(c1, 'cabinet', -1.5, 1.5, 0, 0.8, 0, 1.0); LB(c1, 'top', -1.55, 1.55, -0.05, 0.85, 1.0, 1.06); R.on(c1, vkey('bananas'), -0.6, 0, 0); R.on(c1, vkey('wine'), 0.5, 0.1, 0); R.on(c1, 'alarm_clock', 1.1, 0, 0); }
+    for (let r = 0; r < 2; r++) for (let c2 = 0; c2 < 4; c2++) { const t = R.put('round_table', cx + 2.5 + c2 * 3.0, cz - 3.6 + r * 5.6, 0); if (t) { R.around(t, 'monobloc', 'NSEW', 0.1); if ((r + c2) % 2) R.on(t, vkey('bananas'), 0, 0.05); } }
+    R.put('sofa_03', R.x0 + 4, cz - 2.2, PI/2 + 0); R.put('sofa_01', R.x0 + 4, cz + 2.2, PI/2); R.hang('frame_f', 'W', 0.5, 1.9); R.hang('mirror', 'W', 0.3, 1.6);
+    addPlant(R, 'W', 0.06); addPlant(R, 'W', 0.94); addPlant(R, 'E', 0.5); R.hang('wall_clock', 'E', 0.3, 2.9);
+    const pb = plinth(R, cx, cz - 6.2, 0.9, 1.0); if (pb) R.put('whale', pb.cx, pb.cz, 0.3, { check:false, y:pb.y + pb.h });
+  } else {
+    // furniture showroom
+    const s1 = R.put('sofa_02', R.x0 + 4.5, R.z0 + 2.2, PI), s2 = R.put('sofa_03', R.x0 + 9.5, R.z0 + 2.2, PI), s3 = R.put('sofa_01', R.x0 + 14, R.z0 + 2.2, PI);
+    [s1, s2, s3].forEach((s, k) => { if (s) { R.front(s, 'round_table', 0.55); } }); rug(R, R.x0 + 7, R.z0 + 4.6, 6.5, 3.2, 'rugB');
+    R.put('lounge_chair', R.x0 + 5, cz + 1.5, 0); R.put('lounge_chair', R.x0 + 7.6, cz + 1.5, 0); R.put('day_bed', R.x0 + 12.5, cz + 1.8, PI/2);
+    const d1 = deskSet(R, R.x0 + 5, R.z1 - 2.5, PI), d2 = deskSet(R, R.x0 + 9, R.z1 - 2.5, PI);
+    R.row('bookshelf', 'S', 4, { gap:0.5, start:11 }); R.wall('wood_table', 'W', 0.5); R.put('wood_table', R.x0 + 14, R.z1 - 5, 0); R.around(R.put('round_table', R.x1 - 4, cz, 0), 'dining_chair', 'NSEW', 0.1);
+    R.hang('frame_f', 'N', 0.2, 1.8); R.hang('mirror', 'N', 0.5, 1.5); R.hang('frame_f', 'N', 0.8, 1.8); addPlant(R, 'N', 0.06); addPlant(R, 'N', 0.94); addPlant(R, 'E', 0.4); floorLamp(R, R.x0 + 1.4, cz); floorLamp(R, R.x1 - 1.4, R.z1 - 1.4);
+    R.hang('wall_clock', 'E', 0.7, 2.7);
+  }
+}
+
+/* ---- sadak ka saamaan: gaadiyan, bench, traffic light, kachre ke dabbe ---- */
+const carBoxes = [];
+function addCar(x, z, rot, kind){
+  const alongX = Math.round(rot / (PI/2)) % 2 === 0, L = 4.4, Wd = 1.85, k = 'car' + kind, bx = (a0, a1, y0, y1, b0, b1, key) => alongX ? pm(key || k, 1).box(x + a0, y0, z + b0, x + a1, y1, z + b1) : pm(key || k, 1).box(x + b0, y0, z + a0, x + b1, y1, z + a1);
+  bx(-L/2, L/2, 0.3, 0.82, -Wd/2, Wd/2); bx(-L/2 + 0.05, L/2 - 0.05, 0.16, 0.34, -Wd/2 + 0.04, Wd/2 - 0.04, 'tire');
+  bx(-1.0, 1.0, 0.82, 1.4, -0.82, 0.82); bx(-0.97, 0.97, 0.9, 1.34, -0.86, 0.86, 'cglass'); bx(-1.0, 1.0, 1.4, 1.43, -0.82, 0.82);
+  [-1.45, 1.45].forEach(a => [-0.97, 0.97].forEach(b => bx(a - 0.36, a + 0.36, 0.0, 0.7, b - 0.14, b + 0.14, 'tire')));
+  bx(L/2 - 0.02, L/2 + 0.02, 0.52, 0.68, -0.7, -0.4, 'headl'); bx(L/2 - 0.02, L/2 + 0.02, 0.52, 0.68, 0.4, 0.7, 'headl'); bx(-L/2 - 0.02, -L/2 + 0.02, 0.52, 0.68, -0.7, -0.4, 'redl'); bx(-L/2 - 0.02, -L/2 + 0.02, 0.52, 0.68, 0.4, 0.7, 'redl');
+  const r = alongX ? { minx:x - L/2, maxx:x + L/2, minz:z - Wd/2, maxz:z + Wd/2 } : { minx:x - Wd/2, maxx:x + Wd/2, minz:z - L/2, maxz:z + L/2 }; colliders.push(Object.assign({ y0:0, y1:1.5 }, r));
+}
+function addTrafficLight(x, z, rot){
+  const p = pm('pole', 1); p.cyl(x, z, 0.07, 0, 4.6, 8); const dx = Math.sin(rot) * 1.4, dz = Math.cos(rot) * 1.4;
+  p.box(Math.min(x, x + dx) - 0.05, 4.35, Math.min(z, z + dz) - 0.05, Math.max(x, x + dx) + 0.05, 4.5, Math.max(z, z + dz) + 0.05);
+  const hx = x + dx, hz = z + dz; pm('black', 1).box(hx - 0.17, 3.7, hz - 0.17, hx + 0.17, 4.35, hz + 0.17);
+  pm('lred', 1).box(hx - 0.1, 4.12, hz - 0.18, hx + 0.1, 4.3, hz + 0.18); pm('lyel', 1).box(hx - 0.1, 3.93, hz - 0.18, hx + 0.1, 4.09, hz + 0.18); pm('lgrn', 1).box(hx - 0.1, 3.74, hz - 0.18, hx + 0.1, 3.9, hz + 0.18);
+  colliders.push({ minx:x - 0.2, maxx:x + 0.2, minz:z - 0.2, maxz:z + 0.2 });
+}
+function addBench(x, z, rot){                                   // rot = baithne wale ka muh (front)
+  const rc = { cx:x, cz:z, rot, d:0.55, y:0.035 }, mk = (u0, u1, v0, v1, y0, y1, key) => LB(rc, key || 'bench', u0, u1, v0, v1, y0, y1);
+  mk(-0.9, 0.9, 0.05, 0.5, 0.42, 0.47); mk(-0.9, 0.9, 0.02, 0.1, 0.47, 0.95); mk(-0.85, -0.78, 0.08, 0.45, 0, 0.42, 'pole'); mk(0.78, 0.85, 0.08, 0.45, 0, 0.42, 'pole');
+  const r = _rect(x, z, 1.8, 0.55, rot); colliders.push({ minx:r[0], maxx:r[2], minz:r[1], maxz:r[3], y0:0, y1:1 });
+  const f = [Math.sin(rot), Math.cos(rot)]; seats.push({ key:'bench', w:1.8, d:0.55, x, z, yaw:rot, top:0.47, sx:x + f[0] * 0.95, sz:z + f[1] * 0.95, y:0 });
+}
+function streetLayout(){
+  const E = ROAD_W/2; srand();
+  ROADS.forEach(Lx => ROADS.forEach(Lz => { [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([sx, sz], k) => addTrafficLight(Lx + sx * (E + 1.4), Lz + sz * (E + 1.4), k % 2 ? PI/2 * sx : (sz > 0 ? PI : 0))); }));
+  const spots = []; ROADS.forEach(L => { [-62, -50, -38, -12, 8, 38, 50, 62].forEach((p, i) => { spots.push({ x:p, z:L + (i % 2 ? 2.5 : -2.5), rot:i % 2 ? 0 : PI }); spots.push({ x:L + (i % 2 ? -2.5 : 2.5), z:p + 3, rot:i % 2 ? PI/2 : -PI/2 }); }); });
+  spots.sort(() => srand() - 0.5).slice(0, 15).forEach((s, i) => addCar(s.x, s.z, s.rot, i % 5));
+  // sadak ke kinare benches (aur park mein)
+  streetProps.forEach(sp => { if (sp.kind === 'bench') addBench(sp.x, sp.z, sp.rot); });
+  [[-46, -22.4, PI], [46, -22.4, PI], [-46, 22.4, 0], [46, 22.4, 0], [-22.4, -46, -PI/2], [22.4, 46, PI/2], [-22.4, 46, -PI/2], [22.4, -46, PI/2]].forEach(([x, z, r]) => addBench(x, z, r));
+  const bins = [[-30, -21, 0], [30, -27, 0], [-30, 21, 0], [30, 27, 0], [-27, -30, 0], [27, 30, 0], [21, -30, 0], [-21, 30, 0]];
+  const ctx = { placed:[], items:[] }; bins.forEach(([x, z]) => { const A = ASSET.barrel; if (A) { ctx.items.push({ key:'barrel', x, y:0.035, z, rot:rr(0, 6) }); colliders.push({ minx:x - 0.28, maxx:x + 0.28, minz:z - 0.28, maxz:z + 0.28, y0:0, y1:0.9 }); } });
+  commitFurniture(ctx, 0, 0, 420);
 }
 
 function commitFurniture(ctx, cx, cz, radius){
@@ -678,8 +1132,8 @@ function commitFurniture(ctx, cx, cz, radius){
   const byKey = {}; ctx.items.forEach(it => (byKey[it.key] = byKey[it.key] || []).push(it));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1);
   for (const key in byKey) {
-    const list = byKey[key];
-    ASSET[key].parts.forEach(part => {
+    const list = byKey[key], A = ASSET[key]; if (!A) continue;
+    A.parts.forEach(part => {
       const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
       list.forEach((it, i) => { e.set(0, it.rot, 0); q.setFromEuler(e); p.set(it.x, it.y, it.z); m4.compose(p, q, s); im.setMatrixAt(i, m4); });
       im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true; g.add(im);
@@ -688,18 +1142,17 @@ function commitFurniture(ctx, cx, cz, radius){
   furnGroups.push({ g, x:cx, z:cz, r:radius });
 }
 function furnishAll(){
-  HOUSES.forEach(h => {
-    const ctx = { placed:[], items:[] };
-    layoutLiving(new Room(h.live, h.y, ctx)); layoutBack(new Room(h.back, h.y, ctx), h.backSide);
-    commitFurniture(ctx, h.cx, h.cz, 16);
-  });
+  HOUSES.forEach(h => { const ctx = { placed:[], items:[] }; try { layoutHouse(h, ctx); layoutYard(h, ctx); } catch (e) { console.warn('ghar layout error', e); } commitFurniture(ctx, h.cx, h.cz, 18); });
   BIGS.forEach(b => {
-    const ctx = { placed:[], items:[] }, R = new Room(b.room, b.y, ctx);
-    if (b.kind === 'tower') layoutTower(R); else if (b.kind === 'mall') layoutMall(R); else layoutClinic(R);
-    commitFurniture(ctx, (b.room.minx + b.room.maxx)/2, (b.room.minz + b.room.maxz)/2, 26);
+    const ctx = { placed:[], items:[] };
+    b.floors.forEach((f, i) => { const R = new Room(b.room, f.y, ctx); try { if (b.kind === 'tower') layoutTowerFloor(b, i, R); else if (b.kind === 'hospital') layoutHospitalFloor(b, i, R); else layoutMallFloor(b, i, R); } catch (e) { console.warn('imaarat layout error', b.kind, i, e); } });
+    commitFurniture(ctx, (b.room.minx + b.room.maxx)/2, (b.room.minz + b.room.maxz)/2, 28);
   });
+  try { streetLayout(); } catch (e) { console.warn('sadak ka saamaan error', e); }
+  finalizePM();
 }
-Promise.all(Object.keys(FURN).map(loadAsset)).then(() => { try { furnishAll(); } catch (e) { console.warn('furniture layout error', e); } glbCount = Object.keys(ASSET).length; setStatus(); });
+function finalizePM(){ if (finalizePM.done) return; finalizePM.done = 1; Object.keys(PM).forEach(k => PM[k].mesh(PMAT[k] || plain(0xaaaaaa, 0.8), true, true)); }
+Promise.all(Object.keys(FURN).map(loadAsset)).then(() => { try { furnishAll(); } catch (e) { console.warn('furniture error', e); finalizePM(); } glbCount = Object.keys(ASSET).filter(k => k.indexOf('#') < 0).length; setStatus(); });
 let glbCount = 0;
 function updateFurnCull(){
   const px = player.position.x, pz = player.position.z;
@@ -1290,7 +1743,7 @@ function fitModel(obj, targetH){
 
 const player = new THREE.Group(); scene.add(player);
 player.position.set(0, 0, 11);
-let mixer = null, actions = {}, current = null, charState = PLAYER_MODEL ? 'loading' : 'placeholder';
+let anim = null, charState = PLAYER_MODEL ? 'loading' : 'placeholder';
 let placeholderParts = [];
 
 function makePlaceholder(){
@@ -1302,8 +1755,7 @@ function makePlaceholder(){
 }
 function removePlaceholder(){ placeholderParts.forEach(m => player.remove(m)); placeholderParts = []; }
 
-// animation ko "in place" banata hai: Hips ka aage-peeche/left-right khisakna hata deta hai
-// (warna character animation ke andar hi aage bhaag kar wapas jhatke se aata hai). Upar-neeche (bounce) rehta hai.
+// animation ko "in place" banata hai: Hips ka aage-peeche/left-right khisakna hata deta hai (sirf purane Mixamo fallback ke liye)
 function makeInPlace(clip){
   clip.tracks.forEach(t => {
     if (/Hips\.position$/.test(t.name)) {
@@ -1334,45 +1786,180 @@ function fixCharacterMaterials(root){
     o.material = Array.isArray(o.material) ? out : out[0];
   });
 }
-let jumping = false;
 function findHips(root){ let h = null; root.traverse(o => { if (!h && /Hips$/.test(o.name)) h = o; }); return h; }
-function play(name, fade){
-  if (name === 'run' && !actions.run) name = 'walk';
-  if (!mixer || current === name || !actions[name]) return;
-  const next = actions[name], prev = current && actions[current], f = fade != null ? fade : PLAYER_MODEL.fade;
-  next.reset().setEffectiveWeight(1).play();
-  if (prev) prev.crossFadeTo(next, f, false); else next.fadeIn(f);
-  current = name;
+
+/* ============ ANIMATOR (player aur NPC dono ke liye) ============
+   Ek character ki saari animation yahi sambhalta hai:
+   - setLoco(speed)       : chalna/jog/daudna/sprint, speed ke hisaab se apne aap blend (paer ek saath sync)
+   - setPose(name, fade)  : baithna / sona jaisi loop pose
+   - playOnce(name, opts) : ek baar chalne wali action (punch, jump, clap ...), khatam hone par wapas base par
+   NPC ke liye: har NPC ka avatar clone karke  new Animator(avatarClone, clips, meta)  banao, phir yahi 3 function. */
+const LOCO_NODES = [['idle', 0.1], ['walk', 1.25], ['jog', 2.7], ['run', 3.7], ['sprint', 5.4]];   // clip aur uski speed (m/s) jahan wo poori tarah chalti hai
+class Animator {
+  constructor(root, clips, meta){
+    this.root = root; this.mixer = new THREE.AnimationMixer(root);
+    this.actions = {}; this.meta = {}; this.w = {}; this.on = {};
+    this.phase = 0; this.speed = 0; this.mode = 'loco'; this.pose = null; this.once = null;
+    this.fade = 0.25; this.fadeT = 0;
+    this.addClips(clips, meta);
+  }
+  addClips(clips, meta){
+    for (const k in clips) {
+      const m = (meta && meta[k]) || {}; this.meta[k] = m;
+      const a = this.mixer.clipAction(clips[k]);
+      if (m.loop === false) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+      else a.setLoop(THREE.LoopRepeat, Infinity);
+      this.actions[k] = a; this.w[k] = 0; this.on[k] = false;
+    }
+  }
+  has(n){ return !!this.actions[n]; }
+  dur(n){ return this.actions[n] ? this.actions[n].getClip().duration : 0; }
+  get busy(){ return !!this.once; }
+  weight(n){ return this.w[n] || 0; }
+  debugName(){ return (this.once ? 'once:' + this.once.name : this.mode === 'pose' ? 'pose:' + this.pose : 'loco') + ' v=' + this.speed.toFixed(1); }
+  _isLoco(n){ const m = this.meta[n]; return n !== 'idle' && !!(m && m.speed && m.cycle); }
+  _setFade(f){ this.fade = f; this.fadeT = f + 0.05; }
+  setLoco(speed, fade){ if (this.mode !== 'loco' && fade == null) fade = 0.3; this.mode = 'loco'; this.speed = Math.max(0, speed); if (fade != null) this._setFade(fade); }
+  setPose(name, fade){ if (!this.actions[name]) return; this.mode = 'pose'; this.pose = name; this._setFade(fade != null ? fade : 0.35); }
+  playOnce(name, o){
+    o = o || {};
+    if (!this.actions[name]) { if (o.onDone) o.onDone(); return false; }
+    const ts = o.ts || 1;
+    this.once = { name, ts, fadeOut: o.fadeOut != null ? o.fadeOut : 0.25, onDone: o.onDone || null };
+    this._setFade(o.fadeIn != null ? o.fadeIn : 0.25);
+    const a = this.actions[name];
+    if (this.on[name]) { a.reset(); a.setEffectiveTimeScale(ts); a.play(); }
+    return true;
+  }
+  cancelOnce(fade){ if (this.once) { this.once = null; this._setFade(fade != null ? fade : 0.25); } }
+  rootAt(name, t){
+    const m = this.meta[name]; if (!m || !m.root) return { x:0, z:0 };
+    const r = m.root, n = r.length / 2, f = Math.max(0, Math.min(n - 1, t * 30)), i = Math.floor(f), j = Math.min(n - 1, i + 1), u = f - i;
+    return { x: r[2*i] + (r[2*j] - r[2*i]) * u, z: r[2*i+1] + (r[2*j+1] - r[2*i+1]) * u };
+  }
+  rootProgress(name, t){
+    const m = this.meta[name]; if (!m || !m.root) return Math.min(1, t / Math.max(0.01, this.dur(name)));
+    const r = m.root, n = r.length / 2, ex = r[2*(n-1)], ez = r[2*(n-1)+1], c = this.rootAt(name, t), den = ex*ex + ez*ez || 1;
+    return Math.max(0, Math.min(1, (c.x*ex + c.z*ez) / den));
+  }
+  _locoTargets(){
+    const nodes = LOCO_NODES.filter(n => this.actions[n[0]]), t = {};
+    if (!nodes.length) return t;
+    const v = this.speed;
+    if (v <= nodes[0][1] || nodes.length === 1) { t[nodes[0][0]] = 1; return t; }
+    for (let i = 1; i < nodes.length; i++) {
+      if (v <= nodes[i][1] || i === nodes.length - 1) {
+        const a = nodes[i-1], b = nodes[i]; let u = (v - a[1]) / (b[1] - a[1]); u = Math.min(1, Math.max(0, u)); u = u*u*(3 - 2*u);
+        t[a[0]] = 1 - u; t[b[0]] = u; return t;
+      }
+    }
+    return t;
+  }
+  _start(n){
+    const a = this.actions[n]; a.reset();
+    if (this._isLoco(n)) { a.play(); a.paused = true; }
+    else { a.setEffectiveTimeScale(this.once && this.once.name === n ? this.once.ts : 1); a.play(); }
+    this.on[n] = true;
+  }
+  update(dt){
+    let t;
+    if (this.once) t = {}, t[this.once.name] = 1;
+    else if (this.mode === 'pose' && this.pose && this.actions[this.pose]) t = {}, t[this.pose] = 1;
+    else t = this._locoTargets();
+    if (!this.once && this.mode !== 'pose') {      // paer ka chakkar: sab chalne wali clips ek hi phase par
+      let s = 0, ws = 0;
+      for (const n in t) if (this._isLoco(n)) { const m = this.meta[n]; s += t[n] * m.speed * m.cycle; ws += t[n]; }
+      if (ws > 0.01) this.phase = (this.phase + (this.speed / (s / ws)) * dt) % 1;
+    }
+    if (this.fadeT > 0) { this.fadeT -= dt; if (this.fadeT <= 0) this.fade = 0.25; }
+    const rate = dt / Math.max(0.02, this.fade);
+    let sum = 0;
+    for (const n in this.actions) {
+      const tv = t[n] || 0; let w = this.w[n];
+      if (w < tv) w = Math.min(tv, w + rate); else if (w > tv) w = Math.max(tv, w - rate);
+      this.w[n] = w; if (w > 0.002) sum += w;
+    }
+    for (const n in this.actions) {
+      const a = this.actions[n], w = this.w[n];
+      if (w > 0.002) {
+        if (!this.on[n]) this._start(n);
+        a.setEffectiveWeight(w / (sum || 1));
+        if (this._isLoco(n)) a.time = this.phase * a.getClip().duration;
+      } else if (this.on[n]) { a.stop(); this.on[n] = false; this.w[n] = 0; }
+    }
+    this.mixer.update(dt);
+    const o = this.once;
+    if (o) {
+      const a = this.actions[o.name];
+      if ((a.getClip().duration - a.time) / o.ts <= o.fadeOut + 1e-3) { this.once = null; this._setFade(o.fadeOut); if (o.onDone) o.onDone(); }
+    }
+  }
 }
-const JUMP_SPEED = 1.5;      // jump animation ki speed (1 = original, dheema aur lamba). Zyada = tez jump
-// PHYSICS jump: animation mein ~0.65s par zameen chhodta hai aur ~1.35s par utarta hai (original clip ke hisaab se). Usi ke saath asli gravity wala uchhaal.
-const JUMP_H = 0.55;                                              // kitna ooncha (meter) kood-ta hai (animation ki apni halki uchhal alag se judti hai)
-const JUMP_TAKEOFF = 0.65 / JUMP_SPEED, JUMP_AIR = 0.7 / JUMP_SPEED;
-const GRAV = 8 * JUMP_H / (JUMP_AIR * JUMP_AIR), JUMP_VY = 4 * JUMP_H / JUMP_AIR;   // apex = JUMP_H, hawa mein time = JUMP_AIR
-let grounded = true, vy = 0, jumpT = 0, jumpLaunched = true;
+
+const avScale = () => window.__avatar ? window.__avatar.scale.y : 1;
+function hipsWorldY(clip){    // is pose mein kamar (hips) zameen se kitni oonchi hai (meter)
+  const av = window.__avatar, m = anim && anim.meta[clip];
+  if (av && m && m.hipsY) return av.position.y + av.scale.y * m.hipsY;
+  return 0.55;
+}
+
+let jumping = false, grounded = true, vy = 0, jumpT = 0, jumpLaunched = true, landT = 0;
+const JUMP_SPEED = 1.5;      // jump animation ki speed (1 = original). Zyada = tez jump
+const JUMP_H0 = 0.55;        // khade-khade jump ki oonchai (meter); daudte hue thodi zyada
+const JUMP_TAKEOFF = 0.65 / JUMP_SPEED, JUMP_AIR = 0.7 / JUMP_SPEED;   // animation mein zameen chhodne ka time / hawa mein time
+let jumpG = 8 * JUMP_H0 / (JUMP_AIR * JUMP_AIR), jumpVY = 4 * JUMP_H0 / JUMP_AIR;
 function doJump(){
-  if (!actions.jump || jumping || seat.state !== 'none') return;
-  jumping = true; jumpT = 0; jumpLaunched = false;
-  // FIX: jump ko bhi baaki animations ki tarah crossfade se chalao (pehle seedha play hota tha)
-  if (current === 'jump') actions.jump.reset().setEffectiveWeight(1).play();
-  else play('jump', 0.1);
+  if (!anim || !anim.has('jump') || jumping || seat.state !== 'none' || startRun || anim.busy) return;
+  jumping = true; jumpT = 0; jumpLaunched = false; landT = 0;
+  const h = JUMP_H0 * (1 + 0.3 * Math.min(1, speedCur / 4.5));        // daudte hue zyada ooncha
+  jumpG = 8 * h / (JUMP_AIR * JUMP_AIR); jumpVY = 4 * h / JUMP_AIR;
+  anim.playOnce('jump', { ts:JUMP_SPEED, fadeIn:0.12, fadeOut:0.3, onDone: () => { jumping = false; } });
 }
-// baithne ki pose mein kamar (hips) kahan aati hai - isse character ko gaddi par theek jagah rakhte hain
-let sitHips = null;
-function measureSit(fbx, clip){
-  const hips = findHips(fbx); if (!hips) return;
-  const tm = new THREE.AnimationMixer(fbx);
-  tm.clipAction(clip).play(); tm.setTime(clip.duration * 0.5);
-  player.updateMatrixWorld(true); fbx.updateMatrixWorld(true);
-  const w = new THREE.Vector3(); hips.getWorldPosition(w);
-  sitHips = player.worldToLocal(w);                    // player ke hisaab se kamar ki jagah
-  tm.stopAllAction(); tm.uncacheRoot(fbx);
+
+/* ---- aas-paas dekhna: gardan/sir chooha, TV wagairah ki taraf ghoomta hai ---- */
+const LOOK = { head:null, neck:null, yaw:0, pitch:0, w:0, tgt:null, next:0 };
+function findLookBones(av){ const f = n => { let r = null; av.traverse(o => { if (!r && o.name === n) r = o; }); return r; }; LOOK.head = f('Head'); LOOK.neck = f('Neck'); }
+const _lqd = new THREE.Quaternion(), _lq2 = new THREE.Quaternion(), _lqp = new THREE.Quaternion(), _lqi = new THREE.Quaternion(), _lUP = new THREE.Vector3(0, 1, 0), _lRX = new THREE.Vector3(), _lHP = new THREE.Vector3();
+function lookCandidates(){
+  const c = [], px = player.position.x, pz = player.position.z;
+  if (TV.on && TV.cur && Math.hypot(TV.cur.x - px, TV.cur.z - pz) < 9) c.push({ o:TV.cur, h:0.6, tv:true });
+  if (typeof ratList !== 'undefined' && ratMesh) { let best = null, bd = 6; ratList.forEach(r => { const d = Math.hypot(r.x - px, r.z - pz); if (d < bd) { bd = d; best = r; } }); if (best) c.push({ o:best, h:0.1 }); }
+  return c;
 }
-/* ---- APNA AVATAR ----
-   Avatar ke liye animations pehle se avatar ke skeleton ke hisaab se taiyaar hain: models/character/avatar_anims.json
-   (idle, walk, run, jump, sit). Yahan sirf wo file padhkar clips banate hain. */
+function updateLook(dt){
+  if (!LOOK.head || !anim) return;
+  const now = performance.now() / 1000;
+  const ok = !anim.busy && seat.mode !== 'lie' && seat.state !== 'in' && seat.state !== 'out' && speedCur < 3.6 && !startRun;
+  if (now > LOOK.next) {
+    LOOK.tgt = null;
+    if (ok) { const c = lookCandidates(); if (c.length) { const tv = c.find(x => x.tv); LOOK.tgt = (tv && (seat.state === 'seated' || Math.random() < 0.5)) ? tv : c[(Math.random() * c.length) | 0]; } }
+    LOOK.next = now + (LOOK.tgt ? rnd(1.8, 4.0) : rnd(0.7, 1.8));
+  }
+  let ty = 0, tp = 0, tw = 0;
+  const by = player.rotation.y;
+  if (LOOK.tgt && ok) {
+    LOOK.head.getWorldPosition(_lHP);
+    const o = LOOK.tgt.o, dx = o.x - _lHP.x, dz = o.z - _lHP.z, dy = (o.y || 0) + LOOK.tgt.h - _lHP.y;
+    let yaw = Math.atan2(dx, dz) - by; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    if (Math.abs(yaw) < 1.9) { tw = 1; ty = clamp(yaw, -1.2, 1.2); tp = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -0.45, 0.45); }
+  }
+  LOOK.yaw += (ty - LOOK.yaw) * Math.min(1, dt * 5); LOOK.pitch += (tp - LOOK.pitch) * Math.min(1, dt * 5); LOOK.w += (tw - LOOK.w) * Math.min(1, dt * 4);
+  if (LOOK.w < 0.01) return;
+  player.updateMatrixWorld(true);
+  _lRX.set(Math.cos(by), 0, -Math.sin(by));
+  [[LOOK.neck, 0.35], [LOOK.head, 0.65]].forEach(([b, f]) => {
+    if (!b || !b.parent) return;
+    _lqd.setFromAxisAngle(_lUP, LOOK.yaw * f * LOOK.w); _lq2.setFromAxisAngle(_lRX, -LOOK.pitch * f * LOOK.w); _lqd.multiply(_lq2);
+    b.parent.getWorldQuaternion(_lqp); _lqi.copy(_lqp).invert();
+    b.quaternion.premultiply(_lqp).premultiply(_lqd).premultiply(_lqi);
+    b.updateMatrixWorld(true);
+  });
+}
+
+/* ---- avatar ki animations: models/character/avatar_anims.json (+ avatar_anims_extra.json baad mein) ----
+   Ye clips Mixamo animations se avatar ke skeleton ke hisaab se taiyaar (bake) kiye hain. */
 function clipsFromJSON(data){
-  const clips = {};
+  const clips = {}, meta = {};
   for (const k in data) {
     const c = data[k], tracks = [];
     c.tracks.forEach(t => {
@@ -1381,8 +1968,21 @@ function clipsFromJSON(data){
                                          : new THREE.VectorKeyframeTrack(t.n, times, vals));
     });
     clips[k] = new THREE.AnimationClip(k, c.duration, tracks);
+    meta[k] = c.meta || {};
   }
-  return clips;
+  return { clips, meta };
+}
+function initAnimator(av, clips, meta){
+  window.__avatar = av;
+  anim = new Animator(av, clips, meta);
+  anim.setLoco(0);
+  findLookBones(av);
+}
+function loadExtraAnims(){
+  if (!PLAYER_MODEL.avatarAnimsExtra) return;
+  fetch(PLAYER_MODEL.avatarAnimsExtra + '?v=3').then(r => { if (!r.ok) throw new Error('avatar_anims_extra.json nahi mili'); return r.json(); })
+    .then(d => { const x = clipsFromJSON(d); anim.addClips(x.clips, x.meta); charState = 'avatar OK + extra'; setStatus(); })
+    .catch(e => console.warn('extra animations nahi mili:', e && e.message || e));
 }
 function loadCharacter(){
   if (!THREE.FBXLoader) { charState = 'FAIL (FBXLoader nahi chala)'; makePlaceholder(); setStatus(); return; }
@@ -1390,51 +1990,38 @@ function loadCharacter(){
   if (!PLAYER_MODEL.avatar) return loadMixamoCharacter();
   const fallback = why => { console.warn('Avatar nahi chala, purana character:', why); charState = 'avatar FAIL -> purana: ' + why; setStatus(); loadMixamoCharacter(); };
   Promise.all([
-    fetch(PLAYER_MODEL.avatarAnims + '?v=2').then(r => { if (!r.ok) throw new Error('avatar_anims.json nahi mili'); return r.json(); }),
+    fetch(PLAYER_MODEL.avatarAnims + '?v=3').then(r => { if (!r.ok) throw new Error('avatar_anims.json nahi mili'); return r.json(); }),
     new Promise((ok, bad) => new THREE.FBXLoader().load(PLAYER_MODEL.avatar, ok, undefined, e => bad(new Error((e && e.message) || 'avatar.fbx nahi mili'))))
   ]).then(([data, av]) => {
     if (!findHips(av)) throw new Error('avatar mein Hips haddi nahi mili');
-    const clips = clipsFromJSON(data);
+    const x = clipsFromJSON(data);
     fitModel(av, PLAYER_MODEL.height);
     fixCharacterMaterials(av);
     removePlaceholder(); player.add(av);
-    mixer = new THREE.AnimationMixer(av);
-    mixer.addEventListener('finished', e => { if (e.action === actions.jump) jumping = false; });
-    ['idle','walk','run','jump','sit'].forEach(k => {
-      if (!clips[k]) return;
-      actions[k] = mixer.clipAction(clips[k]);
-      if (k === 'jump') { actions[k].setLoop(THREE.LoopOnce, 1); actions[k].clampWhenFinished = true; actions[k].setEffectiveTimeScale(JUMP_SPEED); }   // FIX: clamp = khatam hone par T-pose nahi, aakhri pose pakde rehta hai jab tak walk/idle mein mix na ho
-      else actions[k].setLoop(THREE.LoopRepeat, Infinity);
-    });
-    play('idle');
-    if (clips.sit) measureSit(av, clips.sit);
-    window.__avatar = av;
+    initAnimator(av, x.clips, x.meta);
     charState = 'avatar OK'; setStatus();
+    loadExtraAnims();
   }).catch(e => fallback(e && e.message));
 }
-function loadMixamoCharacter(){
+function loadMixamoCharacter(){      // purana tareeka (sirf tab jab avatar na mile)
   if (!placeholderParts.length) makePlaceholder();
   new THREE.FBXLoader().load(PLAYER_MODEL.idle, fbx => {
     fbx.updateMatrixWorld(true);
-    fitModel(fbx, PLAYER_MODEL.height);             // FBX cm mein hota hai: yahan sahi size + pair zameen par
+    fitModel(fbx, PLAYER_MODEL.height);
     fixCharacterMaterials(fbx);
     removePlaceholder(); player.add(fbx);
-    mixer = new THREE.AnimationMixer(fbx);
-    mixer.addEventListener('finished', e => { if (e.action === actions.jump) jumping = false; });
-    if (fbx.animations.length) {
-      actions.idle = mixer.clipAction(makeInPlace(fbx.animations[0]));
-      actions.idle.setLoop(THREE.LoopRepeat, Infinity);
-    }
-    play('idle');
+    const clips = {}, meta = {};
+    if (fbx.animations.length) { const c = makeInPlace(fbx.animations[0]); c.name = 'idle'; clips.idle = c; meta.idle = { loop:true }; }
+    initAnimator(fbx, clips, meta);
     charState = 'loading anims'; setStatus();
     const extra = ['walk','run','jump','sit']; let left = extra.length, bad = '';
     extra.forEach(k => new THREE.FBXLoader().load(PLAYER_MODEL[k], f => {
       if (f.animations.length) {
-        const clip = makeInPlace(f.animations[0]);
-        actions[k] = mixer.clipAction(clip);
-        if (k === 'jump') { actions[k].setLoop(THREE.LoopOnce, 1); actions[k].clampWhenFinished = true; actions[k].setEffectiveTimeScale(JUMP_SPEED); }   // FIX: clamp = khatam hone par T-pose nahi, aakhri pose pakde rehta hai jab tak walk/idle mein mix na ho
-        else actions[k].setLoop(THREE.LoopRepeat, Infinity);
-        if (k === 'sit') measureSit(fbx, clip);
+        const c = makeInPlace(f.animations[0]); c.name = k;
+        const m = { loop: k !== 'jump' };
+        if (k === 'walk') { m.speed = PLAYER_MODEL.walkRefSpeed; m.cycle = c.duration; }
+        if (k === 'run') { m.speed = PLAYER_MODEL.runRefSpeed; m.cycle = c.duration; }
+        const cc = {}, mm = {}; cc[k] = c; mm[k] = m; anim.addClips(cc, mm);
       } else bad += ' ' + k + '(anim nahi mili)';
       if (--left === 0) { charState = bad ? 'partial:' + bad : 'OK'; setStatus(); }
     }, undefined, err => { bad += ' ' + k + '(file nahi mili)'; if (--left === 0) { charState = 'partial:' + bad; setStatus(); } }));
@@ -1498,30 +2085,141 @@ addEventListener('mousemove', e => { if (mouseDown) { yaw -= e.movementX*0.005; 
 
 
 
-/* ============ 10. SOFE PAR BAITHNA + CHHOTE BUTTONS ============ */
-const seat = { state:'none', t:0, dur:0.8, from:null, to:null, cur:null };
-function nearestSeat(){ let b = null, bd = 1.7; seats.forEach(s => { const d = Math.hypot(player.position.x - s.sx, player.position.z - s.sz); if (d < bd) { bd = d; b = s; } }); return b; }
-function seatTarget(S){
-  const h = sitHips || { x:0, y:0.55, z:0 }, c = Math.cos(S.yaw), sn = Math.sin(S.yaw);
-  return { x: S.x - (h.x*c + h.z*sn), z: S.z - (-h.x*sn + h.z*c), y: Math.max(-0.15, S.top + 0.10 - h.y), yaw: S.yaw };
+/* ============ 10. BAITHNA / LETNA / ACTIONS + CHHOTE BUTTONS ============ */
+const ease3 = t => t*t*(3 - 2*t);
+const seat = { state:'none', mode:'sit', kind:'chair', t:0, dur:0.8, from:null, to:null, cur:null, pose:'sit', next:0, clip:false, o:null };
+let startRun = null, speedCur = 0, animV = 0, moveDX = 0, moveDZ = 1, avYawOff = 0, idleT = 0, actionLock = null, exSeq = false, moreOpen = false;
+
+const seatKind = S => (S.key === 'dining_chair' || S.key === 'lounge_chair' || S.key === 'monobloc') ? 'chair' : (S.key === 'day_bed' || S.key === 'bed') ? 'bed' : 'sofa';
+const canLie = S => !!S && (S.key === 'day_bed' || S.key === 'bed' || (S.key !== 'bench' && (S.w || 0) >= 1.75));
+function nearestSeat(lie){ let b = null, bd = 1.7; seats.forEach(s => { if (lie && !canLie(s)) return; if (!lie && s.lieOnly) return; const d = Math.hypot(player.position.x - s.sx, player.position.z - s.sz); if (d < bd) { bd = d; b = s; } }); return b; }
+function tvInView(S){
+  if (!(TV.on && TV.cur)) return false;
+  const dx = TV.cur.x - S.x, dz = TV.cur.z - S.z, d = Math.hypot(dx, dz);
+  if (d > 11 || d < 0.5) return false;
+  let a = Math.atan2(dx, dz) - S.yaw; a = Math.atan2(Math.sin(a), Math.cos(a));
+  return Math.abs(a) < 1.2;
 }
+function seatTarget(S, pose){
+  const fx = Math.sin(S.yaw), fz = Math.cos(S.yaw);
+  return { x: S.x - fx * 0.08, z: S.z - fz * 0.08, y: Math.max(-0.15, S.top + 0.10 - hipsWorldY(pose)), yaw: S.yaw };
+}
+function pickBase(){      // aas-paas (kursi / sofa / TV) dekh kar baithne ki pose chuno
+  const S = seat.cur, tv = tvInView(S), has = n => anim.has(n);
+  if (seat.mode === 'floor') return has('sitFloor') ? 'sitFloor' : 'sit';
+  if (seat.mode === 'lie') return has('sleepSide') ? 'sleepSide' : 'sit';
+  let p;
+  if (seat.kind === 'chair') p = tv ? 'sitChair' : (Math.random() < 0.3 ? 'sit' : 'sitChair');
+  else p = tv ? (Math.random() < 0.35 ? 'sitChair' : 'sit') : 'sit';
+  return has(p) ? p : 'sit';
+}
+function setSeatPose(p, f){ seat.pose = p; anim.setPose(p, f != null ? f : 0.6); }
 function startSit(){
-  const S = nearestSeat(); if (!S || !actions.sit || seat.state !== 'none' || jumping) return;
-  seat.cur = S; seat.from = { x:player.position.x, y:player.position.y, z:player.position.z, yaw:player.rotation.y };
-  seat.to = seatTarget(S); seat.t = 0; seat.dur = 0.8; seat.state = 'in'; play('sit');
+  const S = nearestSeat(); if (!S || !anim || !anim.has('sit') || seat.state !== 'none' || jumping || startRun || actionLock) return;
+  seat.cur = S; seat.mode = 'sit'; seat.kind = seatKind(S);
+  const p = pickBase(); seat.from = { x:player.position.x, y:player.position.y, z:player.position.z, yaw:player.rotation.y };
+  seat.to = seatTarget(S, p); seat.t = 0; seat.dur = 0.8; seat.state = 'in'; seat.next = performance.now()/1000 + rnd(5, 10);
+  anim.cancelOnce(0.2); setSeatPose(p, 0.5);
+}
+function startLie(){
+  const S = nearestSeat(true); if (!S || !anim || !anim.has('sleepSide') || seat.state !== 'none' || jumping || startRun || actionLock) return;
+  seat.cur = S; seat.mode = 'lie'; seat.kind = seatKind(S);
+  seat.from = { x:player.position.x, y:player.position.y, z:player.position.z, yaw:player.rotation.y };
+  seat.to = { x:S.x, z:S.z, y:S.top - 0.04, yaw:S.yaw + Math.PI/2 };      // lamba hissa bed ki lambai ke saath
+  seat.t = 0; seat.dur = 1.2; seat.state = 'in'; seat.next = performance.now()/1000 + rnd(12, 25);
+  anim.cancelOnce(0.2); setSeatPose('sleepSide', 0.9);
+}
+function startFloor(){
+  if (!anim || !anim.has('sitFloor') || seat.state !== 'none' || jumping || startRun || actionLock || nearestSeat()) return;
+  const p = player.position;
+  seat.cur = { x:p.x, z:p.z, yaw:player.rotation.y, top:p.y, y:p.y, key:'floor' }; seat.mode = 'floor'; seat.kind = 'floor';
+  seat.from = { x:p.x, y:p.y, z:p.z, yaw:player.rotation.y }; seat.to = { x:p.x, y:p.y, z:p.z, yaw:player.rotation.y };
+  seat.t = 0; seat.dur = 0.8; seat.state = 'in'; seat.next = performance.now()/1000 + rnd(8, 16);
+  anim.cancelOnce(0.2); setSeatPose('sitFloor', 0.8);
 }
 function startStand(){
   if (seat.state !== 'seated') return; const S = seat.cur;
   seat.from = { x:player.position.x, y:player.position.y, z:player.position.z, yaw:player.rotation.y };
-  seat.to = { x:S.sx, y:0, z:S.sz, yaw:S.yaw }; seat.t = 0; seat.dur = 0.7; seat.state = 'out'; play('idle');
+  if (seat.mode === 'sit' && anim.has('standUp')) {       // asli "uthne" ki animation, aage ki taraf chalti hai
+    const y0 = Math.max(-0.15, S.top + 0.10 - hipsWorldY('standUp'));
+    seat.o = { x:player.position.x, z:player.position.z, yaw:player.rotation.y, y0 }; seat.clip = true; seat.state = 'out';
+    anim.setLoco(0, 0.1);
+    anim.playOnce('standUp', { fadeIn:0.3, fadeOut:0.35, onDone: () => { seat.state = 'none'; seat.clip = false; seat.o = null; seat.mode = 'sit'; player.position.y = (S.y || 0); idleT = 0; } });
+  } else {
+    const to = seat.mode === 'lie' ? { x:S.sx, y:(S.y || 0), z:S.sz, yaw:S.yaw } : { x:player.position.x, y:(S.y || 0), z:player.position.z, yaw:player.rotation.y };
+    seat.to = to; seat.t = 0; seat.dur = seat.mode === 'lie' ? 1.0 : 0.8; seat.state = 'out'; seat.clip = false; anim.setLoco(0, 0.8);
+  }
 }
 function seatUpdate(dt){
   seat.t = Math.min(1, seat.t + dt / seat.dur);
-  const e = seat.t*seat.t*(3 - 2*seat.t), a = seat.from, b = seat.to;
+  const e = ease3(seat.t), a = seat.from, b = seat.to;
   player.position.set(a.x + (b.x-a.x)*e, a.y + (b.y-a.y)*e, a.z + (b.z-a.z)*e);
   let d = b.yaw - a.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); player.rotation.y = a.yaw + d*e;
-  if (seat.t >= 1) seat.state = seat.state === 'in' ? 'seated' : 'none';
+  if (seat.t >= 1) { if (seat.state === 'in') { seat.state = 'seated'; } else { seat.state = 'none'; seat.mode = 'sit'; idleT = 0; } }
 }
+function standClipUpdate(dt){      // uthte waqt: animation ke hisaab se aage badhna (root motion)
+  const a = anim.actions.standUp, o = seat.o; if (!a || !o) return;
+  const t = a.time, r = anim.rootAt('standUp', t), c = Math.cos(o.yaw), s = Math.sin(o.yaw);
+  player.position.x = o.x + r.x*c + r.z*s; player.position.z = o.z - r.x*s + r.z*c;
+  collide(player.position);
+  player.position.y = o.y0 * (1 - ease3(clamp(t / 0.9, 0, 1)));
+}
+function seatBehave(dt){        // baithe/lete hue: pose badalti rehti hai (kursi/sofa/TV/bed ke hisaab se)
+  const S = seat.cur, now = performance.now() / 1000;
+  let ty = 0;
+  const ref = anim.busy ? anim.once.name : seat.pose;
+  if (seat.mode === 'sit') ty = Math.max(-0.15, S.top + 0.10 - hipsWorldY(ref));
+  else if (seat.mode === 'lie') ty = S.top - 0.04;
+  player.position.y += (ty - player.position.y) * Math.min(1, dt * 6);
+  if (anim.busy || now < seat.next) return;
+  const tv = tvInView(S), r = Math.random();
+  if (seat.mode === 'sit') {
+    if (tv && r < 0.4 && anim.has('sitClap')) { anim.playOnce('sitClap', { fadeIn:0.35, fadeOut:0.4 }); seat.next = now + rnd(6, 12); }
+    else if (tv && r < 0.55 && anim.has('sitYell')) { anim.playOnce('sitYell', { fadeIn:0.35, fadeOut:0.4 }); seat.next = now + rnd(8, 15); }
+    else { const p = pickBase(); if (p !== seat.pose) setSeatPose(p, 0.7); seat.next = now + rnd(tv ? 5 : 8, tv ? 12 : 18); }
+  } else if (seat.mode === 'lie') {
+    if (r < 0.2 && anim.has('layCough')) { anim.playOnce('layCough', { fadeIn:0.5, fadeOut:0.6 }); seat.next = now + rnd(14, 28); }
+    else { const p = anim.has('sleepProne') && r < 0.55 ? (seat.pose === 'sleepSide' ? 'sleepProne' : 'sleepSide') : seat.pose; if (p !== seat.pose) setSeatPose(p, 1.0); seat.next = now + rnd(14, 30); }
+  } else { seat.next = now + rnd(10, 20); }
+}
+
+/* ---- khade hue actions ---- */
+function cancelAction(){ if (anim) anim.cancelOnce(0.3); actionLock = null; exSeq = false; }
+function doAction(name){
+  if (!anim || !anim.has(name) || seat.state !== 'none' || jumping || startRun || actionLock) return;
+  actionLock = name; speedCur = Math.min(speedCur, 1);
+  anim.playOnce(name, { fadeIn:0.15, fadeOut:0.25, onDone: () => { actionLock = null; } });
+}
+function doExercise(){
+  if (!anim || !anim.has('exStart') || !anim.has('exEnd') || seat.state !== 'none' || jumping || startRun || actionLock) return;
+  actionLock = 'exercise'; exSeq = true;
+  anim.playOnce('exStart', { fadeIn:0.35, fadeOut:0.15, onDone: () => {
+    if (!exSeq) return;
+    anim.playOnce('exEnd', { fadeIn:0.15, fadeOut:0.4, onDone: () => { exSeq = false; actionLock = null; } });
+  } });
+}
+/* ---- khade se seedha daudna: ulti taraf jaana ho to "turn to running" ---- */
+function beginStartRun(diff){
+  const name = diff > 0 ? 'startRunL' : 'startRunR', m = anim.meta[name] || {};
+  startRun = { name, yaw0:player.rotation.y, x0:player.position.x, z0:player.position.z, turn:THREE.MathUtils.degToRad(m.turn || 0) };
+  speedCur = 0; animV = 0;
+  anim.playOnce(name, { fadeIn:0.15, fadeOut:0.3, onDone: finishStartRun });
+}
+function updateStartRun(){
+  const S = startRun, a = anim.actions[S.name]; if (!a) return;
+  const r = anim.rootAt(S.name, a.time), c = Math.cos(S.yaw0), s = Math.sin(S.yaw0);
+  player.position.x = S.x0 + r.x*c + r.z*s; player.position.z = S.z0 - r.x*s + r.z*c;
+  collide(player.position);
+  player.position.x = clamp(player.position.x, LIMIT.x0, LIMIT.x1); player.position.z = clamp(player.position.z, LIMIT.z0, LIMIT.z1);
+}
+function finishStartRun(){
+  const S = startRun; if (!S) return;
+  updateStartRun();
+  player.rotation.y = S.yaw0 + S.turn; avYawOff = -S.turn;
+  moveDX = Math.sin(player.rotation.y); moveDZ = Math.cos(player.rotation.y);
+  speedCur = 3.2; animV = 3.2; startRun = null; idleT = 0;
+}
+
 const actsBox = document.getElementById('acts'), jumpBtn = document.getElementById('jump');
 function onTap(el, fn){
   ['touchstart','mousedown'].forEach(ev => el.addEventListener(ev, e => e.stopPropagation(), { passive:true }));
@@ -1532,22 +2230,82 @@ function mkBtn(fn){ const b = document.createElement('button'); b.className = 'b
 function setBtn(b, show, text){ const d = show ? 'flex' : 'none'; if (b.style.display !== d) b.style.display = d; if (show && b._t !== text) { b.textContent = text; b._t = text; } }
 const btnTV = mkBtn(() => tvToggle());
 const btnSit = mkBtn(() => { if (seat.state === 'seated') startStand(); else startSit(); });
+const btnLie = mkBtn(() => { if (seat.state === 'seated') startStand(); else startLie(); });
+const btnMore = mkBtn(() => { moreOpen = !moreOpen; });
+const btnFloor = mkBtn(() => { moreOpen = false; startFloor(); });
+const btnEx = mkBtn(() => { moreOpen = false; doExercise(); });
+const btnPunch = mkBtn(() => { moreOpen = false; doAction('punch'); });
+const btnBlock = mkBtn(() => { moreOpen = false; doAction('block'); });
+const btnClap = mkBtn(() => { if (anim && seat.state === 'seated' && seat.mode === 'sit' && !anim.busy) { anim.playOnce('sitClap', { fadeIn:0.3, fadeOut:0.4 }); seat.next = performance.now()/1000 + 6; } });
+const btnYell = mkBtn(() => { if (anim && seat.state === 'seated' && seat.mode === 'sit' && !anim.busy) { anim.playOnce('sitYell', { fadeIn:0.3, fadeOut:0.4 }); seat.next = performance.now()/1000 + 6; } });
 onTap(jumpBtn, () => doJump());
-function updateUI(){
+function updateUI(){ updateLiftUI();
   const nt = nearestTV(), showTV = TV.ready && (nt || (TV.on && TV.cur && Math.hypot(player.position.x - TV.cur.x, player.position.z - TV.cur.z) < 5));
   setBtn(btnTV, !!showTV, TV.on ? 'TV Off' : 'TV On');
-  const canSit = !!actions.sit && seat.state === 'none' && !jumping && !!nearestSeat(), canStand = seat.state === 'seated';
-  setBtn(btnSit, canSit || canStand, canStand ? 'Utho' : 'Sit');
-  const jd = actions.jump && seat.state === 'none' ? 'flex' : 'none'; if (jumpBtn.style.display !== jd) jumpBtn.style.display = jd;
+  const free = !!anim && seat.state === 'none' && !jumping && !startRun && !actionLock;
+  const ns = free ? nearestSeat() : null, nl = free ? nearestSeat(true) : null;
+  const seatedSit = seat.state === 'seated' && seat.mode === 'sit', seatedAny = seat.state === 'seated';
+  setBtn(btnSit, (!!ns && anim.has('sit')) || seatedAny, seatedAny ? 'Utho' : 'Sit');
+  setBtn(btnLie, !!nl && anim.has('sleepSide') && !seatedAny, 'Let');
+  setBtn(btnClap, seatedSit && anim.has('sitClap'), 'Taali');
+  setBtn(btnYell, seatedSit && anim.has('sitYell'), 'Cheer');
+  const extras = free && !ns;
+  setBtn(btnMore, extras || (free && moreOpen), moreOpen ? 'x' : 'Aur');
+  const showMore = free && moreOpen;
+  setBtn(btnFloor, showMore && !ns && anim.has('sitFloor'), 'Zameen');
+  setBtn(btnEx, showMore && anim.has('exStart') && anim.has('exEnd'), 'Kasrat');
+  setBtn(btnPunch, showMore && anim.has('punch'), 'Punch');
+  setBtn(btnBlock, showMore && anim.has('block'), 'Block');
+  const jd = anim && anim.has('jump') && seat.state === 'none' && !actionLock ? 'flex' : 'none'; if (jumpBtn.style.display !== jd) jumpBtn.style.display = jd;
 }
 // imaarat ke andar room ki roshni (sabse paas ke 2 bulb)
 const roomLights = [0, 1].map(() => { const l = new THREE.PointLight(0xffe9c4, 0, 13, 1.5); scene.add(l); return l; });
 function updateRoomLights(){
   const px = player.position.x, pz = player.position.z;
-  const o = interiorLights.map(p => ({ p, d: Math.hypot(p.x - px, p.z - pz) })).sort((a, b) => a.d - b.d);
+  const o = interiorLights.map(p => ({ p, d: Math.hypot(p.x - px, p.z - pz, (p.y - (player.position.y + 1.5)) * 1.6) })).sort((a, b) => a.d - b.d);
   roomLights.forEach((l, i) => { const c = o[i]; if (!c || c.d > 16) { l.intensity = 0; return; } l.position.set(c.p.x, c.p.y, c.p.z); l.intensity = 0.9 * (1 - smooth01(8, 16, c.d)); });
 }
 const insideRect = (x, z) => { for (const b of buildRects) if (x > b.minx && x < b.maxx && z > b.minz && z < b.maxz) return b; return null; };
+
+/* ============ 10b. LIFT: control + buttons ============ */
+const liftPanel = document.createElement('div');
+Object.assign(liftPanel.style, { position:'fixed', left:'50%', bottom:'26%', transform:'translateX(-50%)', display:'none', gap:'8px', padding:'10px', background:'rgba(20,22,26,0.82)', borderRadius:'14px', zIndex:'12', flexWrap:'wrap', maxWidth:'80vw', justifyContent:'center' });
+document.body.appendChild(liftPanel); liftPanel._for = null;
+let nearLift = { L:null, idx:0 };
+const floorIdxOf = (L, y) => { let b = 0, bd = 1e9; L.floors.forEach((f, i) => { const d = Math.abs(f.y - y); if (d < bd) { bd = d; b = i; } }); return b; };
+function sendLift(L, idx){ if (L.state !== 'idle' || idx === L.floor) return; L.tgt = idx; L.state = 'closing'; }
+const btnLift = mkBtn(() => { if (nearLift.L) sendLift(nearLift.L, nearLift.idx); });
+function ceilOf(b){ if (!b.floors) return b.ceil; let best = b.floors[0], bd = 1e9; b.floors.forEach(f => { const d = Math.abs(f.y - floorY); if (d < bd) { bd = d; best = f; } }); return best.ceil; }
+function updateLifts(dt){
+  const p = player.position; let inAny = false;
+  for (const L of LIFTS) {
+    const sh = L.rect;
+    L.inside = p.x > sh.minx + 0.1 && p.x < sh.maxx - 0.1 && p.z > sh.minz + 0.1 && p.z < sh.maxz - 0.1 && Math.abs(p.y - L.y) < 0.9;
+    L.doorOpen.forEach((o, i) => { const want = (L.state === 'idle' && L.floor === i) ? 1 : 0, n = o + Math.sign(want - o) * Math.min(Math.abs(want - o), dt * 1.2); L.doorOpen[i] = n; L.doors[i].col.off = n > 0.5; L.doors[i].cam.off = n > 0.6; });
+    if (L.state === 'closing' && L.doorOpen[L.floor] < 0.03) L.state = 'moving';
+    if (L.state === 'moving') { const ty = L.floors[L.tgt].y, d = ty - L.y, v = Math.min(3.6, 0.7 + Math.abs(d) * 1.1);
+      if (Math.abs(d) <= v * dt) { L.y = ty; L.floor = L.tgt; L.state = 'idle'; } else L.y += Math.sign(d) * v * dt; }
+    L.cabinGroup.position.y = L.y; L.light.y = L.y + 2.1;
+    const M = L.panelsMeta;
+    L.panels.forEach(pn => { if (!pn.mesh) return; const e = L.doorOpen[pn.floor], off = pn.side * (M.dw / 2 - 0.02) * e*e*(3 - 2*e); pn.mesh.position.set(M.dirv[0] * off, 0, M.dirv[1] * off); });
+    if (L.inside) { inAny = true; if (L.state === 'moving') p.y = L.y; floorY = L.state === 'moving' ? L.y : L.floors[L.floor].y; }
+  }
+  if (!inAny && !insideRect(p.x, p.z)) floorY = 0;
+}
+function updateLiftUI(){
+  let inside = null, near = null;
+  for (const L of LIFTS) { if (L.inside) inside = L; const M = L.panelsMeta, lx = M.alongX ? M.c : M.fixed + M.sgn * 1.5, lz = M.alongX ? M.fixed + M.sgn * 1.5 : M.c;
+    if (!L.inside && Math.hypot(player.position.x - lx, player.position.z - lz) < 2.8 && Math.abs(player.position.y - L.floors[floorIdxOf(L, floorY)].y) < 0.7) near = L; }
+  if (inside) {
+    if (liftPanel._for !== inside) { liftPanel._for = inside; liftPanel.innerHTML = '';
+      inside.floors.forEach((f, i) => { const b = document.createElement('button'); b.textContent = i === 0 ? 'G' : String(i); b.className = 'btn'; Object.assign(b.style, { display:'flex', width:'46px', height:'46px', fontSize:'18px' }); onTap(b, () => sendLift(inside, i)); b._i = i; liftPanel.appendChild(b); }); }
+    [...liftPanel.children].forEach(b => { b.style.background = (inside.state === 'idle' && inside.floor === b._i) ? 'rgba(80,170,255,0.85)' : (inside.tgt === b._i && inside.state !== 'idle') ? 'rgba(255,190,60,0.85)' : ''; });
+    liftPanel.style.display = 'flex';
+  } else liftPanel.style.display = 'none';
+  const idx = near ? floorIdxOf(near, floorY) : 0; nearLift = { L:near, idx };
+  setBtn(btnLift, !!near && !(near.state === 'idle' && near.floor === idx), near && near.state !== 'idle' ? 'Lift aa rahi hai...' : 'Lift bulao');
+}
+
 
 
 /* ============ 11. GAME LOOP ============ */
@@ -1556,14 +2314,20 @@ const clock = new THREE.Clock();
 const groundH = () => 0;
 function movePlayer(dx, dz){ player.position.x += dx; player.position.z += dz; }
 function updateVertical(dt){
-  const p = player.position, hh = 0;
-  if (jumping && !jumpLaunched) { jumpT += dt; if (jumpT >= JUMP_TAKEOFF) { jumpLaunched = true; if (grounded) { vy = JUMP_VY; grounded = false; } } }
+  const p = player.position, hh = floorY;
+  if (jumping && !jumpLaunched) { jumpT += dt; if (jumpT >= JUMP_TAKEOFF) { jumpLaunched = true; if (grounded) { vy = jumpVY; grounded = false; } } }
   if (grounded) { p.y += (hh - p.y) * Math.min(1, dt * 22); }
-  if (!grounded) { vy -= GRAV * dt; p.y += vy * dt; if (p.y <= hh) { p.y = hh; vy = 0; grounded = true; } }
+  if (!grounded) { vy -= jumpG * dt; p.y += vy * dt; if (p.y <= hh) { p.y = hh; vy = 0; grounded = true; } }
+}
+function speedFromMag(m){      // joystick kitna aage = kitni raftaar (m/s): halka = chalna, zyada = jog, run, sprint
+  const T = [[0.08,0.6],[0.45,1.45],[0.62,2.7],[0.78,3.6],[0.95,5.4]];
+  if (m < T[0][0]) return 0;
+  for (let i = 1; i < T.length; i++) if (m <= T[i][0]) { const a = T[i-1], b = T[i]; return a[1] + (b[1] - a[1]) * (m - a[0]) / (b[0] - a[0]); }
+  return T[T.length-1][1];
 }
 function collide(pos){
   for (const c of colliders) {
-    if (c.off || pos.x < c.minx - R || pos.x > c.maxx + R || pos.z < c.minz - R || pos.z > c.maxz + R) continue;
+    if (c.off || pos.x < c.minx - R || pos.x > c.maxx + R || pos.z < c.minz - R || pos.z > c.maxz + R || (c.y0 !== undefined && (pos.y + 1.6 < c.y0 || pos.y > c.y1 - 0.25))) continue;
     const cx = Math.max(c.minx, Math.min(pos.x, c.maxx));
     const cz = Math.max(c.minz, Math.min(pos.z, c.maxz));
     const dx = pos.x - cx, dz = pos.z - cz, dist = Math.hypot(dx, dz);
@@ -1600,47 +2364,65 @@ function tick(){
   if (keys.KeyW || keys.ArrowUp)    iz -= 1;
   if (keys.KeyS || keys.ArrowDown)  iz += 1;
   const len = Math.hypot(ix, iz);
-  if (jumping && grounded && jumpLaunched && actions.jump && actions.jump.time >= actions.jump.getClip().duration - 0.3) jumping = false;
-  if (seat.state === 'in' || seat.state === 'out') seatUpdate(dt);
-  else if (seat.state === 'seated') { if (len > 0.5) startStand(); }
+  const shift = !!(keys.ShiftLeft || keys.ShiftRight);
+  let mag = Math.min(1, len);
+  if (len > 0 && jm < 0.05) mag = shift ? 0.82 : 0.5;          // keyboard: walk, Shift = run
+  if (seat.state === 'in') seatUpdate(dt);
+  else if (seat.state === 'out') { if (seat.clip) standClipUpdate(dt); else seatUpdate(dt); }
+  else if (seat.state === 'seated') { seatBehave(dt); if (len > 0.5) startStand(); }
   if (seat.state === 'none') {
-    if (len > 0.08) {
-      if (len > 1) { ix /= len; iz /= len; }
-      running = !!(keys.ShiftLeft || keys.ShiftRight) || (running ? jm > 0.7 : jm > 0.85);
-      const spd = running ? RUN_SPEED : WALK_SPEED * Math.min(1, Math.max(len, 0.3) / 0.85);
-      const sin = Math.sin(yaw), cos = Math.cos(yaw);
-      const wx = ix*cos + iz*sin, wz = -ix*sin + iz*cos, wl = Math.hypot(wx, wz) || 1;
-      const moveSpd = spd * vegSlow(player.position.x, player.position.z);
-      movePlayer(wx / wl * moveSpd * dt, wz / wl * moveSpd * dt);
-      collide(player.position);
-      player.position.x = clamp(player.position.x, LIMIT.x0, LIMIT.x1); player.position.z = clamp(player.position.z, LIMIT.z0, LIMIT.z1);
-      const target = Math.atan2(wx, wz);
-      let diff = target - player.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      player.rotation.y += diff * Math.min(1, dt*12);
-      const want = running && actions.run ? 'run' : 'walk';
-      if (!jumping) play(want);
-      const ref = want === 'run' ? PLAYER_MODEL.runRefSpeed : PLAYER_MODEL.walkRefSpeed;
-      if (actions[want]) actions[want].setEffectiveTimeScale(Math.min(1.6, Math.max(0.5, moveSpd / ref)));
-    } else { running = false; if (!jumping) play('idle'); }
+    const p0x = player.position.x, p0z = player.position.z;
+    const inRect = insideRect(p0x, p0z);
+    if (actionLock && len > 0.3 && !startRun) cancelAction();
+    if (startRun) { updateStartRun(); speedCur = 0; }
+    else {
+      let tgt = 0;
+      if (!actionLock && len > 0.08) {
+        if (len > 1) { ix /= len; iz /= len; }
+        const sin = Math.sin(yaw), cos = Math.cos(yaw);
+        const wx = ix*cos + iz*sin, wz = -ix*sin + iz*cos, wl = Math.hypot(wx, wz) || 1;
+        tgt = speedFromMag(mag); if (inRect) tgt = Math.min(tgt, 2.7);             // imaarat ke andar sprint nahi
+        tgt *= vegSlow(p0x, p0z);
+        moveDX = wx / wl; moveDZ = wz / wl;
+        const target = Math.atan2(wx, wz);
+        let diff = target - player.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        if (anim && speedCur < 0.5 && idleT > 0.2 && mag > 0.8 && !jumping && !inRect && Math.abs(diff) > 1.0 && Math.abs(diff) < 2.7 && anim.has('startRunR') && anim.has('startRunL') && !anim.busy) { beginStartRun(diff); tgt = 0; }
+        else player.rotation.y += diff * Math.min(1, dt*12);
+      }
+      if (!startRun) {
+        const acc = tgt > speedCur ? 7 : 16; speedCur += clamp(tgt - speedCur, -acc*dt, acc*dt);
+        if (speedCur > 0.02) {
+          movePlayer(moveDX * speedCur * dt, moveDZ * speedCur * dt);
+          collide(player.position);
+          player.position.x = clamp(player.position.x, LIMIT.x0, LIMIT.x1); player.position.z = clamp(player.position.z, LIMIT.z0, LIMIT.z1);
+        }
+        const actual = Math.hypot(player.position.x - p0x, player.position.z - p0z) / Math.max(dt, 0.001);
+        animV += (Math.min(speedCur, actual * 1.2 + 0.05) - animV) * Math.min(1, dt * 10);
+        if (speedCur < 0.3) idleT += dt; else idleT = 0;
+      }
+    }
+    if (anim && !startRun) anim.setLoco(animV);
+    running = speedCur > 3.2;
     updateVertical(dt);
-  } else { grounded = true; vy = 0; }
+  } else { grounded = true; vy = 0; jumping = false; if (seat.state === 'seated' || seat.state === 'in') { speedCur = 0; animV = 0; } }
+  if (window.__avatar) { avYawOff *= Math.exp(-dt * 8); if (Math.abs(avYawOff) < 0.002) avYawOff = 0; window.__avatar.rotation.y = avYawOff; }
   playerU.value.set(player.position.x, player.position.y, player.position.z);
-  if (mixer) mixer.update(dt);
-  if (Q.has('debug') && window.__avatar && (dbgT += dt) > 0.5) { dbgT = 0; dbgInfo = ` | anim=${current} pos=${player.position.x.toFixed(1)},${player.position.z.toFixed(1)}`; setStatus(); }
+  if (anim) { anim.update(dt); try { updateLook(dt); } catch (e) { if (!window.__lkErr) { window.__lkErr = 1; console.warn('look error:', e); } } }
+  if (Q.has('debug') && window.__avatar && (dbgT += dt) > 0.5) { dbgT = 0; dbgInfo = ` | anim=${anim ? anim.debugName() : '-'} v=${speedCur.toFixed(1)} pos=${player.position.x.toFixed(1)},${player.position.z.toFixed(1)}`; setStatus(); }
   if (TV.on && TV.video && TV.cur) TV.video.volume = Math.min(1, Math.max(0.2, 1.15 - Math.hypot(player.position.x - TV.cur.x, player.position.z - TV.cur.z) / 6));
-  updateUI(); updateClock(); updateDoors(dt); updateFurnCull(); updateRoomLights(); updateFarGroups();
+  updateUI(); updateClock(); updateDoors(dt); updateLifts(dt); updateFurnCull(); updateRoomLights(); updateFarGroups();
   try { updateDayNight(dt); updateLamps(); updateRats(dt); } catch (e) { if (!window.__dnErr) { window.__dnErr = 1; console.warn('din-raat/lamp/chooha error:', e); } }
   windU.value = performance.now() / 1000; cloudGroup.rotation.y += dt * 0.003;
   if (window.__sea) window.__sea.position.y = -0.85 + Math.sin(windU.value * 0.7) * 0.04;
 
   // third-person camera
-  camY += ((seat.state === 'none' ? 1.3 : 1.05) - camY) * Math.min(1, dt*4);
+  camY += ((seat.state === 'none' ? 1.3 : seat.mode === 'lie' ? 0.8 : 1.05) - camY) * Math.min(1, dt*4);
   camBaseY += (player.position.y - camBaseY) * Math.min(1, dt*6);
   const dist = 3.4, tx = player.position.x, ty = camY + camBaseY, tz = player.position.z;
   const cx = tx + Math.sin(yaw)*Math.cos(pitch)*dist, cz = tz + Math.cos(yaw)*Math.cos(pitch)*dist;
   const bi = insideRect(player.position.x, player.position.z);
   camIn += ((bi ? 1 : 0) - camIn) * Math.min(1, dt*5);
-  const wantY = ty + Math.sin(pitch)*dist, ceilH = bi ? bi.ceil : 20;
+  const wantY = ty + Math.sin(pitch)*dist, ceilH = bi ? ceilOf(bi) : 20;
   const cyWant = Math.max(0.25, wantY + (Math.min(wantY, ceilH - 0.45) - wantY) * camIn);
   const rdx = cx - tx, rdy = cyWant - ty, rdz = cz - tz, rlen = Math.hypot(rdx, rdy, rdz) || 1;
   let tHit = 1; const mnx = Math.min(tx, cx) - 1, mxx = Math.max(tx, cx) + 1, mnz = Math.min(tz, cz) - 1, mxz = Math.max(tz, cz) + 1;
