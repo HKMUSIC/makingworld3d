@@ -89,7 +89,7 @@ const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.25, 160
 const renderer = new THREE.WebGLRenderer({ antialias:true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = HDRI.exposure;
@@ -699,6 +699,7 @@ function loadAsset(key){
     const all = []; g.scene.traverse(o => { if (o.isMesh) { const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld); if (o.material.map) o.material.map.anisotropy = Math.min(4, MAXANI); all.push({ geo, mat:o.material }); } });
     if (VARIANTS[key]) { all.forEach((p, i) => { ASSET[key + '#' + i] = fitAsset([p], null); }); ASSET[key + '#n'] = all.length; }
     else ASSET[key] = fitAsset(all, g.scene);
+    if (key === 'mirror' && ASSET[key]) { try { ASSET[key].pane = extractGlass(ASSET[key].parts); } catch (e) { console.warn('mirror pane nahi bana:', e); } }
   }).catch(failMsg(key));
 }
 const vkey = key => { const n = ASSET[key + '#n']; if (!n) return null; return key + '#' + Math.floor(srand() * n); };
@@ -954,7 +955,7 @@ const PMAT = {
   lampbase: plain(0x3a3a3c, 0.4, 0.6), shade: new THREE.MeshStandardMaterial({ color:C(0xf6e9c8), emissive:C(0xf3dca0), emissiveIntensity:0.55, roughness:0.9 }),
   sinkb: plain(0x9aa0a6, 0.25, 0.9), burner: plain(0x2a2a2c, 0.5, 0.4), tubin: plain(0x7fb3d9, 0.1), steel: MAT.steel, cloth: plain(0xf6f6f6, 0.9), marble: plain(0xe9e6df, 0.4), hosp: plain(0x9fc9dc, 0.95),
   car0: plain(0xb3262b, 0.35, 0.5), car1: plain(0x2c5f9e, 0.35, 0.5), car2: plain(0xe8e8e4, 0.35, 0.5), car3: plain(0x2f3b33, 0.35, 0.5), car4: plain(0xd9a421, 0.35, 0.5), tire: plain(0x141414, 0.8),
-  cglass: new THREE.MeshStandardMaterial({ color:0x1b242e, roughness:0.08, metalness:0.2 }), redl: new THREE.MeshBasicMaterial({ color:0xd93030 }), headl: new THREE.MeshBasicMaterial({ color:0xfff0c0 }),
+  cglass: (() => { const m = new THREE.MeshStandardMaterial({ color:0x1b242e, roughness:0.05, metalness:0.2 }); m.userData.envK = 2.4; return m; })(), redl: new THREE.MeshBasicMaterial({ color:0xd93030 }), headl: new THREE.MeshBasicMaterial({ color:0xfff0c0 }),
   pole: plain(0x3a3d42, 0.5, 0.6), lred: new THREE.MeshBasicMaterial({ color:0xff3a2a }), lyel: new THREE.MeshBasicMaterial({ color:0xffc83a }), lgrn: new THREE.MeshBasicMaterial({ color:0x3aff6a }),
   bench: pbr2('coated_pine', { rough:0.6, tint:0xcfa070 }),
 };
@@ -965,7 +966,7 @@ function buildAllStatic(){
   G.dash.mesh(new THREE.MeshStandardMaterial({ color:C(0xf2f2ee), roughness:0.6, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3 }), false, true);
   G.curb.mesh(new THREE.MeshStandardMaterial({ color:C(0x7b7b7e), roughness:0.9, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 }), false, true);
   G.frame.mesh(plain(0xf4f4f2, 0.5), false, false);
-  G.glass.mesh(new THREE.MeshStandardMaterial({ color:0xcfe3ff, roughness:0.05, transparent:true, opacity:0.18, depthWrite:false }), false, false);
+  G.glass.mesh((() => { const m = new THREE.MeshStandardMaterial({ color:0xcfe3ff, roughness:0.03, metalness:0.0, transparent:true, opacity:0.2, depthWrite:false }); m.userData.envK = 3.2; return m; })(), false, false);
   G.bulb.mesh(new THREE.MeshBasicMaterial({ color:0xfff1d0 }), false, false);
   G.trim.mesh(plain(0xe9e5da, 0.85), true, true); G.stone.mesh(plain(0x9a978f, 0.85), true, true);
   G.conc1.mesh(MAT.conc1, true, true); G.conc2.mesh(MAT.conc2, true, true);
@@ -1133,6 +1134,7 @@ function commitFurniture(ctx, cx, cz, radius){
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1);
   for (const key in byKey) {
     const list = byKey[key], A = ASSET[key]; if (!A) continue;
+    if (key === 'mirror' && A.pane) list.forEach(it => addMirrorPane(A, it, g));
     A.parts.forEach(part => {
       const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
       list.forEach((it, i) => { e.set(0, it.rot, 0); q.setFromEuler(e); p.set(it.x, it.y, it.z); m4.compose(p, q, s); im.setMatrixAt(i, m4); });
@@ -1464,37 +1466,48 @@ const vegSlow = (x, z) => { let m = 1; for (const s of softZones) { const d = Ma
   // 3 HDRI aasmaan: sooraj ki oonchai ke hisaab se badalte hain (neeche sooraj = low, beech = mid, sar par = high). Sooraj ki tikki hata di gayi hai
   // (asli sooraj game ki light hai). Har band ka apna halka lighting-HDR (env_*.hdr) bhi hai. Kuch na mile to purana sky_horn_koppe.jpg chalega.
   const BANDS = [
-    { sky:'hdri/sky_low.jpg',  env:'hdri/env_low.hdr',  haze:0x819db4 },
-    { sky:'hdri/sky_mid.jpg',  env:'hdri/env_mid.hdr',  haze:0x6f8fa6 },
-    { sky:'hdri/sky_high.jpg', env:'hdri/env_high.hdr', haze:0x5a7a90 },
+    { sky:'hdri/sky_low.jpg',  env:'hdri/env_low.hdr',  haze:0x5c626d },     // dhundla/overcast (subah-shaam)
+    { sky:'hdri/sky_mid.jpg',  env:'hdri/env_mid.hdr',  haze:0x7b838c },     // sooraj ~38 degree
+    { sky:'hdri/sky_high.jpg', env:'hdri/env_high.hdr', haze:0x4e6287 },     // sooraj ~48 degree, badal
+    { sky:'hdri/sky_noon.jpg', env:'hdri/env_noon.hdr', haze:0x3f7cb1 },     // dopahar, saaf neela aasmaan
   ];
-  const B = DN.band = { cur:-1, tgt:-1, fade:1, tex:[null, null, null], env:[null, null, null], want:0 };
+  const B = DN.band = { cur:-1, tgt:-1, fade:1, tex:[null, null, null, null], env:[null, null, null, null], envNight:null, want:0 };
+  DN.sunDir = new THREE.Vector3(0, 1, 0); DN.sunUp = 0; DN.inK = 0; DN.nightEnv = false;
+  { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.07, 'rgba(255,250,235,0.95)'); g.addColorStop(0.22, 'rgba(255,236,200,0.35)'); g.addColorStop(0.6, 'rgba(255,226,190,0.08)'); g.addColorStop(1, 'rgba(255,220,180,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:new THREE.CanvasTexture(c), transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, fog:false, toneMapped:false, opacity:0 }));
+    sp.scale.set(60, 60, 1); sp.visible = false; sp.renderOrder = -0.5; skyRig.add(sp); DN.sunSprite = sp; }
   const sky2 = new THREE.Mesh(sky.geometry, new THREE.MeshBasicMaterial({ side:THREE.BackSide, fog:false, depthWrite:false, transparent:true, opacity:0, toneMapped:false }));
   sky2.material.color = sky.material.color; sky2.scale.setScalar(0.995); sky2.renderOrder = -0.9; sky2.visible = false; skyRig.add(sky2);
   const hazeTarget = new THREE.Color(BANDS[0].haze);
   const applyBand = (i, instant) => {
     if (!B.tex[i]) return;
     scene.environment = B.env[i] || scene.environment; hazeTarget.setHex(BANDS[i].haze);
-    if (instant || B.cur < 0) { sky.material.map = B.tex[i]; sky.material.needsUpdate = true; B.cur = i; B.tgt = -1; B.fade = 1; sky2.visible = false; DN.hazeDay.copy(hazeTarget); cloudGroup.visible = i !== 1; return; }
+    if (instant || B.cur < 0) { sky.material.map = B.tex[i]; sky.material.needsUpdate = true; B.cur = i; B.tgt = -1; B.fade = 1; sky2.visible = false; DN.hazeDay.copy(hazeTarget); cloudGroup.visible = false; return; }
     sky2.material.map = B.tex[i]; sky2.material.needsUpdate = true; sky2.material.opacity = 0; sky2.visible = true; B.tgt = i; B.fade = 0;
   };
   BANDS.forEach((b, i) => {
-    texLoader.load(b.sky + '?v=1', t => { t.encoding = THREE.sRGBEncoding; t.anisotropy = Math.min(4, MAXANI); B.tex[i] = t; if (B.cur < 0 && i === B.want) applyBand(i, true); }, undefined, () => { console.warn('sky band nahi mila', b.sky); if (!B.legacy) { B.legacy = 1; legacySky(); } });
-    if (THREE.RGBELoader) new THREE.RGBELoader().setDataType(THREE.UnsignedByteType).load(b.env + '?v=1', tex => {
+    texLoader.load(b.sky + '?v=3', t => { t.encoding = THREE.sRGBEncoding; t.anisotropy = Math.min(4, MAXANI); B.tex[i] = t; if (B.cur < 0 && i === B.want) applyBand(i, true); }, undefined, () => { console.warn('sky band nahi mila', b.sky); if (!B.legacy) { B.legacy = 1; legacySky(); } });
+    if (THREE.RGBELoader) new THREE.RGBELoader().setDataType(THREE.UnsignedByteType).load(b.env + '?v=3', tex => {
       tex.mapping = THREE.EquirectangularReflectionMapping; const pm = new THREE.PMREMGenerator(renderer); B.env[i] = pm.fromEquirectangular(tex).texture; pm.dispose(); tex.dispose();
       if (B.cur === i) scene.environment = B.env[i];
     }, undefined, () => console.warn('env band nahi mila', b.env));
   });
+  if (THREE.RGBELoader) new THREE.RGBELoader().setDataType(THREE.UnsignedByteType).load('hdri/env_night.hdr?v=3', tex => {
+    tex.mapping = THREE.EquirectangularReflectionMapping; const pm = new THREE.PMREMGenerator(renderer); B.envNight = pm.fromEquirectangular(tex).texture; pm.dispose(); tex.dispose();
+  }, undefined, () => console.warn('env_night nahi mila'));
   DN.updateBand = (dt, el) => {
     if (B.legacy) return;
     const cur = B.tgt >= 0 ? B.tgt : B.cur;
     let want = cur < 0 ? 0 : cur;
-    if (el < 0.30) want = 0; else if (el > 0.36 && el < 0.68) want = 1; else if (el > 0.74) want = 2; else if (cur < 0) want = 1;
+    const bd = [0.30, 0.62, 0.80];                       // sooraj ki oonchai (sin) ki seemayein: low | mid | high | noon
+    if (cur < 0) { want = el < bd[0] ? 0 : el < bd[1] ? 1 : el < bd[2] ? 2 : 3; }
+    else { while (want < 3 && el > bd[want] + 0.03) want++; while (want > 0 && el < bd[want - 1] - 0.03) want--; }
     B.want = want;
     if (cur >= 0 && want !== cur && B.tex[want] && B.fade >= 1) applyBand(want, false);
     if (B.tgt >= 0 && B.fade < 1) {
       B.fade = Math.min(1, B.fade + dt / 3); sky2.material.opacity = B.fade * B.fade * (3 - 2 * B.fade);
-      if (B.fade >= 1) { sky.material.map = B.tex[B.tgt]; sky.material.needsUpdate = true; B.cur = B.tgt; B.tgt = -1; sky2.visible = false; cloudGroup.visible = B.cur !== 1; }
+      if (B.fade >= 1) { sky.material.map = B.tex[B.tgt]; sky.material.needsUpdate = true; B.cur = B.tgt; B.tgt = -1; sky2.visible = false; cloudGroup.visible = false; }
     }
     DN.hazeDay.lerp(hazeTarget, Math.min(1, dt * 0.7));
   };
@@ -1574,6 +1587,7 @@ onTap(timeBtn, () => { timeStep = (timeStep + 1) % TIME_STEPS.length; hourForce 
 let _timeTxt = '';
 
 function updateDayNight(dt){
+  DN.inK += ((insideRect(player.position.x, player.position.z) ? 1 : 0) - DN.inK) * Math.min(1, dt * 3);
   if (DAYCFG.off) { DN.k = 1; DN.lampK = 0; return; }
   const h = nowHour(), sr = DAYCFG.sunrise, ss = DAYCFG.sunset, dl = ss - sr;
   let th;                                                              // sooraj ka kon: 0 = poorab (nikalna), PI/2 = dopahar, PI = paschim (doobna), phir neeche
@@ -1587,16 +1601,25 @@ function updateDayNight(dt){
   // sooraj ki roshni (din) ya chaand ki roshni (raat)
   if (sn >= 0) {
     _dnD.set(cs, sn, 0.35).normalize(); sun.position.copy(_dnD).multiplyScalar(40).add(player.position); sun.target.position.copy(player.position);
-    sun.intensity = 0.45 * smoothS(0, 0.3, el); sun.color.copy(DN_SUN_LOW).lerp(DN_SUN_HIGH, smoothS(0.05, 0.5, el));
+    sun.intensity = MOVIE.sun * smoothS(0, 0.3, el); sun.color.copy(DN_SUN_LOW).lerp(DN_SUN_HIGH, smoothS(0.05, 0.5, el)); DN.sunDir.copy(_dnD); DN.sunUp = smoothS(0, 0.2, sn) * dayK;
   } else {
     _dnD.set(-cs, -sn, 0.35).normalize(); sun.position.copy(_dnD).multiplyScalar(40).add(player.position); sun.target.position.copy(player.position);
-    sun.intensity = 0.2 * smoothS(0, 0.3, el); sun.color.copy(DN_MOON);
+    sun.intensity = MOVIE.moon * smoothS(0, 0.3, el); sun.color.copy(DN_MOON); DN.sunUp = 0;
   }
-  hemi.intensity = 0.1 + 0.2 * dayK; hemi.color.copy(DN_SKY_NIGHT).setRGB(0.25, 0.32, 0.6).lerp(_dnWhite, dayK); hemi.groundColor.copy(DN_HEMI_NIGHT).lerp(DN_HEMI_DAY, dayK);
-  renderer.toneMappingExposure = HDRI.exposure * (1 + 0.3 * (1 - dayK));
+  hemi.intensity = MOVIE.hemi * (0.5 + 0.5 * dayK) * (1 - 0.5 * DN.inK); hemi.color.copy(DN_SKY_NIGHT).setRGB(0.25, 0.32, 0.6).lerp(_dnWhite, dayK); hemi.groundColor.copy(DN_HEMI_NIGHT).lerp(DN_HEMI_DAY, dayK);
+  renderer.toneMappingExposure = HDRI.exposure * MOVIE.exposure * (1 + 0.3 * (1 - dayK)) * (1 + 0.22 * DN.inK);
 
   // aasmaan + dhundh ka rang
   if (DN.updateBand) DN.updateBand(dt, sn >= 0 ? el : 0);
+  { const Bd = DN.band;       // HDRI chunna: imaarat ke andar neutral (overcast), raat mein raat wala, warna din ka
+    if (Bd && !Bd.legacy) {
+      if (!DN.nightEnv && dayK < 0.20) DN.nightEnv = true; else if (DN.nightEnv && dayK > 0.32) DN.nightEnv = false;
+      const we = DN.inK > 0.5 && Bd.env[0] ? Bd.env[0] : (DN.nightEnv && Bd.envNight ? Bd.envNight : (Bd.env[Bd.cur >= 0 ? Bd.cur : 0] || null));
+      if (we && scene.environment !== we) scene.environment = we;
+    }
+    if (DN.sunSprite) { const sp = DN.sunSprite; sp.visible = DN.sunUp > 0.01; if (sp.visible) { sp.position.copy(_dnD).multiplyScalar(130); sp.material.opacity = DN.sunUp * 0.9; sp.material.color.copy(DN_SUN_LOW).lerp(DN_SUN_HIGH, smoothS(0.05, 0.5, el)); } }
+    FX.warm = Math.min(1, DN.inK * 0.6 + tw * 0.8);
+  }
   if (DN.sky) { const c = DN.sky.material.color; c.copy(DN_SKY_NIGHT).lerp(_dnWhite, dayK).lerp(DN_SKY_WARM, tw * 0.55); }
   if (scene.fog) scene.fog.color.copy(DN_FOG_NIGHT).lerp(DN.hazeDay, dayK).lerp(DN_FOG_WARM, tw * 0.4);
   cloudGroup.children.forEach(sp => sp.material.color.setScalar(0.08 + 0.92 * dayK));
@@ -1609,10 +1632,10 @@ function updateDayNight(dt){
   nightSky.moon.material.opacity = nightA; nightSky.moon.visible = nightA > 0.01 && sn < 0.05;
 
   // PBR cheezon ki "aasmaan wali roshni" (HDRI) raat mein kam karo (kabhi-kabhi dobara, taaki baad mein load hue models bhi aa jayein)
-  const ek = 0.05 + 0.95 * dayK;
+  const ek = MOVIE.env * (0.24 + 0.76 * dayK) * (1 - 0.6 * DN.inK);
   if (Math.abs(ek - _envK) > 0.008 || (_envT += dt) > 2) {
     _envK = ek; _envT = 0;
-    scene.traverse(o => { const ms = o.material; if (!ms) return; (Array.isArray(ms) ? ms : [ms]).forEach(m => { if (m.isMeshStandardMaterial) m.envMapIntensity = ek; }); });
+    scene.traverse(o => { const ms = o.material; if (!ms) return; (Array.isArray(ms) ? ms : [ms]).forEach(m => { if (m.isMeshStandardMaterial) m.envMapIntensity = ek * ((m.userData && m.userData.envK) || 1); }); });
   }
 
   // button ka likha (icon + time)
@@ -2263,7 +2286,7 @@ const roomLights = [0, 1].map(() => { const l = new THREE.PointLight(0xffe9c4, 0
 function updateRoomLights(){
   const px = player.position.x, pz = player.position.z;
   const o = interiorLights.map(p => ({ p, d: Math.hypot(p.x - px, p.z - pz, (p.y - (player.position.y + 1.5)) * 1.6) })).sort((a, b) => a.d - b.d);
-  roomLights.forEach((l, i) => { const c = o[i]; if (!c || c.d > 16) { l.intensity = 0; return; } l.position.set(c.p.x, c.p.y, c.p.z); l.intensity = 0.9 * (1 - smooth01(8, 16, c.d)); });
+  roomLights.forEach((l, i) => { const c = o[i]; if (!c || c.d > 16) { l.intensity = 0; return; } l.position.set(c.p.x, c.p.y, c.p.z); l.intensity = (0.9 + 0.9 * DN.inK) * (1 - smooth01(8, 16, c.d)); });
 }
 const insideRect = (x, z) => { for (const b of buildRects) if (x > b.minx && x < b.maxx && z > b.minz && z < b.maxz) return b; return null; };
 
@@ -2307,6 +2330,293 @@ function updateLiftUI(){
 }
 
 
+
+/* ============ 10c. MOVIE LOOK: post-processing (AO, bloom, god-rays, colour grade) + ASLI SHEESHA (mirror) ============
+   Teen quality tier: high (PC: AO + bloom + rays + grade), mid (phone: bloom + rays + grade), low (kuch nahi, seedha render).
+   URL: ?fx=high | mid | low   (jo likhoge wahi rahega). Bina likhe: phone par mid, PC par high, aur agar game dheema chale to apne aap ek step neeche.
+   Look ko badalne ke liye URL mein: ?sun=1.7 &env=1 &exp=0.95 &bloom=0.42 &ao=0.85 &grain=0.035 &vig=0.3 &sat=1.06 &con=0.22 &rays=0.35 */
+const _pf = (k, d) => { const v = parseFloat(Q.get(k)); return isNaN(v) ? d : v; };
+var MOVIE = { sun:_pf('sun', 1.7), moon:_pf('moon', 0.38), hemi:_pf('hemi', 0.10), env:_pf('env', 1.0), exposure:_pf('exp', 0.95),
+  bloom:_pf('bloom', 0.32), ao:_pf('ao', 0.85), grain:_pf('grain', 0.035), vig:_pf('vig', 0.30), sat:_pf('sat', 1.06), contrast:_pf('con', 0.22), rays:_pf('rays', 0.35) };
+var FX = { tier:'low', lock:false, ok:false, active:false, ao:false, W:0, H:0, warm:0, ms:16, slow:0, age:0, sunUV:new THREE.Vector2(0.5, 0.5), sunK:0 };
+{
+  const q = (Q.get('fx') || '').toLowerCase(), coarse = !!(window.matchMedia && matchMedia('(pointer:coarse)').matches);
+  FX.lock = ['low', 'mid', 'high', 'off', '0'].indexOf(q) >= 0;
+  FX.tier = q === 'off' || q === '0' ? 'low' : FX.lock ? q : (Q.has('lite') ? 'low' : coarse ? 'mid' : 'high');
+}
+const _fsScene = new THREE.Scene(), _fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), _fsMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null);
+_fsMesh.frustumCulled = false; _fsScene.add(_fsMesh);
+const _FSV = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const _fxMat = (frag, uniforms, extra) => new THREE.ShaderMaterial(Object.assign({ vertexShader:_FSV, fragmentShader:frag, uniforms, depthTest:false, depthWrite:false, toneMapped:false, fog:false }, extra || {}));
+const FXM = {};
+let _rtScene = null, _rtAO = null, _rtAO2 = null, _rtB = [];
+const _kern = (() => { const k = []; let s = 12345; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 12; i++) { const v = new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, r() * 0.9 + 0.1).normalize(); const sc = 0.15 + 0.85 * Math.pow((i + 1) / 12, 2); k.push(v.multiplyScalar(sc)); } return k; })();
+
+function fxInit(){
+  try {
+    const gl = renderer.getContext(), isGL2 = renderer.capabilities.isWebGL2;
+    const halfOK = isGL2 ? !!renderer.extensions.has('EXT_color_buffer_float') : (renderer.extensions.has('OES_texture_half_float') && renderer.extensions.has('EXT_color_buffer_half_float') && renderer.extensions.has('OES_texture_half_float_linear'));
+    FX.type = halfOK ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    FX.depthOK = isGL2 || renderer.extensions.has('WEBGL_depth_texture');
+    const T = () => ({ value:null });
+    FXM.ao = _fxMat(`
+      uniform sampler2D tDepth; uniform mat4 uProj; uniform float uNear, uFar, uP00, uP11, uRadius, uBias; uniform vec2 uTexel; uniform vec3 uK[12];
+      varying vec2 vUv;
+      float vz(float d){ return (uNear * uFar) / ((uFar - uNear) * d - uFar); }
+      vec3 vp(vec2 uv, float z){ return vec3((uv.x * 2.0 - 1.0) * (-z) / uP00, (uv.y * 2.0 - 1.0) * (-z) / uP11, z); }
+      void main(){
+        float d = texture2D(tDepth, vUv).x;
+        if (d >= 0.99999) { gl_FragColor = vec4(1.0); return; }
+        float z = vz(d); vec3 p = vp(vUv, z);
+        float zr = vz(texture2D(tDepth, vUv + vec2(uTexel.x, 0.0)).x), zl = vz(texture2D(tDepth, vUv - vec2(uTexel.x, 0.0)).x);
+        float zu = vz(texture2D(tDepth, vUv + vec2(0.0, uTexel.y)).x), zd = vz(texture2D(tDepth, vUv - vec2(0.0, uTexel.y)).x);
+        vec3 dx = abs(zr - z) < abs(z - zl) ? vp(vUv + vec2(uTexel.x, 0.0), zr) - p : p - vp(vUv - vec2(uTexel.x, 0.0), zl);
+        vec3 dy = abs(zu - z) < abs(z - zd) ? vp(vUv + vec2(0.0, uTexel.y), zu) - p : p - vp(vUv - vec2(0.0, uTexel.y), zd);
+        vec3 n = normalize(cross(dx, dy)); if (n.z < 0.0) n = -n;
+        vec2 t4 = floor(mod(gl_FragCoord.xy, 4.0));
+        float ang = 6.2831853 * fract(52.9829189 * fract(dot(t4, vec2(0.06711056, 0.00583715))));
+        vec3 rv = vec3(cos(ang), sin(ang), 0.0);
+        vec3 tg = normalize(rv - n * dot(rv, n)); vec3 bt = cross(n, tg); mat3 tbn = mat3(tg, bt, n);
+        float occ = 0.0;
+        for (int i = 0; i < 12; i++) {
+          vec3 sp = p + tbn * uK[i] * uRadius;
+          vec4 cl = uProj * vec4(sp, 1.0); vec2 suv = cl.xy / cl.w * 0.5 + 0.5;
+          if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
+          float sz = vz(texture2D(tDepth, suv).x);
+          float rng = smoothstep(0.0, 1.0, uRadius / max(abs(z - sz), 1e-4));
+          occ += (sz >= sp.z + uBias ? 1.0 : 0.0) * rng;
+        }
+        float ao = 1.0 - occ / 12.0;
+        ao = mix(ao, 1.0, smoothstep(22.0, 55.0, -z));
+        gl_FragColor = vec4(vec3(ao), 1.0);
+      }`, { tDepth:T(), uProj:{ value:new THREE.Matrix4() }, uNear:{ value:0.25 }, uFar:{ value:1600 }, uP00:{ value:1 }, uP11:{ value:1 }, uRadius:{ value:0.55 }, uBias:{ value:0.03 }, uTexel:{ value:new THREE.Vector2() }, uK:{ value:_kern } });
+    FXM.blur = _fxMat(`
+      uniform sampler2D tSrc; uniform vec2 uTexel; varying vec2 vUv;
+      void main(){ float s = 0.0; for (int x = 0; x < 4; x++) for (int y = 0; y < 4; y++) s += texture2D(tSrc, vUv + (vec2(float(x), float(y)) - 1.5) * uTexel).x; gl_FragColor = vec4(vec3(s / 16.0), 1.0); }`,
+      { tSrc:T(), uTexel:{ value:new THREE.Vector2() } });
+    FXM.bright = _fxMat(`
+      uniform sampler2D tScene; uniform vec2 uTexel; uniform float uThr; varying vec2 vUv;
+      void main(){
+        vec3 c = (texture2D(tScene, vUv + uTexel * vec2(-0.5, -0.5)).rgb + texture2D(tScene, vUv + uTexel * vec2(0.5, -0.5)).rgb + texture2D(tScene, vUv + uTexel * vec2(-0.5, 0.5)).rgb + texture2D(tScene, vUv + uTexel * vec2(0.5, 0.5)).rgb) * 0.25;
+        float l = max(c.r, max(c.g, c.b)); float knee = 0.12; float k = clamp(l - uThr + knee, 0.0, 2.0 * knee); k = k * k / (4.0 * knee + 1e-4); k = max(k, l - uThr);
+        gl_FragColor = vec4(c * (k / max(l, 1e-4)), 1.0);
+      }`, { tScene:T(), uTexel:{ value:new THREE.Vector2() }, uThr:{ value:0.88 } });
+    FXM.down = _fxMat(`
+      uniform sampler2D tSrc; uniform vec2 uTexel; varying vec2 vUv;
+      void main(){ vec3 c = texture2D(tSrc, vUv).rgb * 4.0 + texture2D(tSrc, vUv + uTexel * vec2(-1.0, -1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(1.0, -1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb; gl_FragColor = vec4(c / 8.0, 1.0); }`,
+      { tSrc:T(), uTexel:{ value:new THREE.Vector2() } });
+    FXM.up = _fxMat(`
+      uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uW; varying vec2 vUv;
+      void main(){
+        vec2 t = uTexel;
+        vec3 c = texture2D(tSrc, vUv).rgb * 4.0 + (texture2D(tSrc, vUv + vec2(t.x, 0.0)).rgb + texture2D(tSrc, vUv - vec2(t.x, 0.0)).rgb + texture2D(tSrc, vUv + vec2(0.0, t.y)).rgb + texture2D(tSrc, vUv - vec2(0.0, t.y)).rgb) * 2.0
+          + texture2D(tSrc, vUv + t).rgb + texture2D(tSrc, vUv - t).rgb + texture2D(tSrc, vUv + vec2(t.x, -t.y)).rgb + texture2D(tSrc, vUv + vec2(-t.x, t.y)).rgb;
+        gl_FragColor = vec4(c / 16.0 * uW, 1.0);
+      }`, { tSrc:T(), uTexel:{ value:new THREE.Vector2() }, uW:{ value:1 } }, { blending:THREE.AdditiveBlending, transparent:true });
+    FXM.comp = _fxMat(`
+      uniform sampler2D tScene, tBloom, tAO; uniform vec2 uRes, uSunUV; uniform float uBloomK, uRayK, uTime, uWarm, uSat, uAOK, uVig, uGrain, uCon, uUseAO, uUseBloom;
+      varying vec2 vUv;
+      vec3 fx(vec2 uv){ return sqrt(max(texture2D(tScene, uv).rgb, 0.0)); }
+      vec3 fxaa(vec2 uv){
+        vec2 r = 1.0 / uRes; vec3 L = vec3(0.299, 0.587, 0.114);
+        vec3 nw = fx(uv + vec2(-1.0, -1.0) * r), ne = fx(uv + vec2(1.0, -1.0) * r), sw = fx(uv + vec2(-1.0, 1.0) * r), se = fx(uv + vec2(1.0, 1.0) * r), m = fx(uv);
+        float lnw = dot(nw, L), lne = dot(ne, L), lsw = dot(sw, L), lse = dot(se, L), lm = dot(m, L);
+        float lmin = min(lm, min(min(lnw, lne), min(lsw, lse))), lmax = max(lm, max(max(lnw, lne), max(lsw, lse)));
+        vec2 dir = vec2(-((lnw + lne) - (lsw + lse)), ((lnw + lsw) - (lne + lse)));
+        float dr = max((lnw + lne + lsw + lse) * (0.25 / 8.0), 1.0 / 128.0);
+        float rm = 1.0 / (min(abs(dir.x), abs(dir.y)) + dr);
+        dir = min(vec2(8.0), max(vec2(-8.0), dir * rm)) * r;
+        vec3 a = 0.5 * (fx(uv + dir * (1.0 / 3.0 - 0.5)) + fx(uv + dir * (2.0 / 3.0 - 0.5)));
+        vec3 b = a * 0.5 + 0.25 * (fx(uv + dir * -0.5) + fx(uv + dir * 0.5));
+        float lb = dot(b, L);
+        vec3 o = (lb < lmin || lb > lmax) ? a : b;
+        return o * o;
+      }
+      void main(){
+        vec3 c = fxaa(vUv);
+        if (uUseAO > 0.5) c *= mix(1.0, texture2D(tAO, vUv).r, uAOK);
+        if (uUseBloom > 0.5) {
+          vec3 bl = texture2D(tBloom, vUv).rgb; c += bl * uBloomK;
+          if (uRayK > 0.001) {
+            vec2 d = (uSunUV - vUv) * 0.55 / 12.0; vec2 p = vUv; vec3 ra = vec3(0.0); float w = 1.0;
+            for (int i = 0; i < 12; i++) { p += d; ra += texture2D(tBloom, p).rgb * w; w *= 0.92; }
+            c += ra / 12.0 * uRayK;
+          }
+        }
+        vec3 d = pow(max(c, 0.0), vec3(1.0 / 2.2));
+        d = mix(d, d * d * (3.0 - 2.0 * d), uCon);
+        float l = dot(d, vec3(0.299, 0.587, 0.114));
+        d = mix(vec3(l), d, uSat);
+        d *= mix(vec3(1.0), vec3(0.93, 1.0, 1.07), (1.0 - l) * (1.0 - l) * 0.55);
+        d *= mix(vec3(1.0), vec3(1.05, 1.0, 0.94), l * l * 0.45);
+        d *= vec3(1.0 + 0.07 * uWarm, 1.0 + 0.015 * uWarm, 1.0 - 0.08 * uWarm);
+        vec2 q = vUv - 0.5; d *= mix(1.0 - uVig, 1.0, smoothstep(0.82, 0.28, length(q * vec2(uRes.x / uRes.y, 1.0) * 0.9)));
+        float g = fract(sin(dot(vUv * uRes + fract(uTime) * 91.7, vec2(12.9898, 78.233))) * 43758.5453);
+        d += (g - 0.5) * uGrain * (1.0 - l * 0.5);
+        gl_FragColor = vec4(clamp(d, 0.0, 1.0), 1.0);
+      }`, { tScene:T(), tBloom:T(), tAO:T(), uRes:{ value:new THREE.Vector2(1, 1) }, uSunUV:{ value:new THREE.Vector2(0.5, 0.5) }, uBloomK:{ value:0.4 }, uRayK:{ value:0 }, uTime:{ value:0 }, uWarm:{ value:0 }, uSat:{ value:1.05 }, uAOK:{ value:0.8 }, uVig:{ value:0.3 }, uGrain:{ value:0.03 }, uCon:{ value:0.2 }, uUseAO:{ value:0 }, uUseBloom:{ value:1 } });
+    FX.ok = true; fxResize(); fxApplyTier();
+  } catch (e) { console.warn('post-processing band:', e); FX.ok = false; FX.active = false; }
+}
+function _mkRT(w, h, depth){
+  const rt = new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter, format:THREE.RGBAFormat, type:FX.type, depthBuffer:!!depth, stencilBuffer:false });
+  return rt;
+}
+function fxResize(){
+  if (!FX.ok) return;
+  const s = renderer.getDrawingBufferSize(new THREE.Vector2()), W = Math.floor(s.x), H = Math.floor(s.y);
+  if (W === FX.W && H === FX.H && _rtScene) return;
+  FX.W = W; FX.H = H;
+  [_rtScene, _rtAO, _rtAO2].concat(_rtB).forEach(r => r && r.dispose()); _rtB = [];
+  _rtScene = _mkRT(W, H, true);
+  if (FX.depthOK) { _rtScene.depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType); }
+  _rtAO = _mkRT(W >> 1, H >> 1, false); _rtAO2 = _mkRT(W >> 1, H >> 1, false);
+  for (let i = 1; i <= 4; i++) _rtB.push(_mkRT(Math.max(2, W >> i), Math.max(2, H >> i), false));
+  FXM.comp.uniforms.uRes.value.set(W, H);
+}
+function fxApplyTier(){
+  FX.active = FX.ok && FX.tier !== 'low';
+  FX.ao = FX.active && FX.tier === 'high' && !!(_rtScene && _rtScene.depthTexture);
+  if (!FX.active) renderer.setRenderTarget(null);
+}
+const _fxPass = (mat, target) => { _fsMesh.material = mat; renderer.setRenderTarget(target); renderer.render(_fsScene, _fsCam); };
+const _sunV = new THREE.Vector3();
+function fxSun(){
+  FX.sunK = 0;
+  if (typeof DN === 'undefined' || !DN.sunDir || DN.sunUp <= 0.01) return;
+  _sunV.copy(DN.sunDir).multiplyScalar(200).add(camera.position).project(camera);
+  if (_sunV.z >= 1) return;
+  FX.sunUV.set(_sunV.x * 0.5 + 0.5, _sunV.y * 0.5 + 0.5);
+  const off = Math.max(Math.abs(_sunV.x), Math.abs(_sunV.y));
+  FX.sunK = DN.sunUp * (1 - Math.min(1, Math.max(0, (off - 1.0) / 0.8)));
+}
+let _fxT = 0;
+function renderFrame(){
+  const t0 = performance.now();
+  try { mirrorFrame(); } catch (e) { if (!window.__mrErr) { window.__mrErr = 1; console.warn('mirror error:', e); } MIRR.on = false; mirrorRelease(); }
+  if (!FX.active) { renderer.render(scene, camera); fxPerf(t0); return; }
+  try { fxPost(); } catch (e) { console.warn('post-processing band kiya:', e); FX.ok = false; FX.active = false; renderer.autoClear = true; renderer.setRenderTarget(null); renderer.render(scene, camera); }
+  fxPerf(t0);
+}
+function fxPost(){
+  const r = renderer, u = FXM;
+  fxSun(); _fxT += 0.016;
+  r.setRenderTarget(_rtScene); r.render(scene, camera);
+  const W = FX.W, H = FX.H;
+  if (FX.ao) {
+    const m = u.ao.uniforms; m.tDepth.value = _rtScene.depthTexture; m.uProj.value.copy(camera.projectionMatrix); m.uNear.value = camera.near; m.uFar.value = camera.far;
+    m.uP00.value = camera.projectionMatrix.elements[0]; m.uP11.value = camera.projectionMatrix.elements[5]; m.uTexel.value.set(1 / (W >> 1), 1 / (H >> 1));
+    _fxPass(u.ao, _rtAO);
+    u.blur.uniforms.tSrc.value = _rtAO.texture; u.blur.uniforms.uTexel.value.set(1 / (W >> 1), 1 / (H >> 1)); _fxPass(u.blur, _rtAO2);
+  }
+  // bloom: bright -> 4 level down -> up (add)
+  u.bright.uniforms.tScene.value = _rtScene.texture; u.bright.uniforms.uTexel.value.set(1 / W, 1 / H); _fxPass(u.bright, _rtB[0]);
+  for (let i = 1; i < _rtB.length; i++) { u.down.uniforms.tSrc.value = _rtB[i - 1].texture; u.down.uniforms.uTexel.value.set(1 / _rtB[i - 1].width, 1 / _rtB[i - 1].height); _fxPass(u.down, _rtB[i]); }
+  r.autoClear = false;
+  for (let i = _rtB.length - 1; i > 0; i--) { u.up.uniforms.tSrc.value = _rtB[i].texture; u.up.uniforms.uTexel.value.set(1 / _rtB[i].width, 1 / _rtB[i].height); u.up.uniforms.uW.value = 1.0; _fxPass(u.up, _rtB[i - 1]); }
+  r.autoClear = true;
+  const c = u.comp.uniforms;
+  c.tScene.value = _rtScene.texture; c.tBloom.value = _rtB[0].texture; c.tAO.value = FX.ao ? _rtAO2.texture : _rtB[0].texture;
+  c.uUseAO.value = FX.ao ? 1 : 0; c.uAOK.value = MOVIE.ao; c.uBloomK.value = MOVIE.bloom; c.uRayK.value = MOVIE.rays * FX.sunK; c.uSunUV.value.copy(FX.sunUV);
+  c.uTime.value = _fxT; c.uWarm.value = FX.warm; c.uSat.value = MOVIE.sat; c.uVig.value = MOVIE.vig; c.uGrain.value = MOVIE.grain; c.uCon.value = MOVIE.contrast;
+  _fxPass(u.comp, null);
+}
+let _perfLast = 0;
+function fxPerf(t0){          // game dheema ho to quality ek step kam (sirf jab ?fx= na likha ho)
+  const now = performance.now(), dt = _perfLast ? now - _perfLast : 16; _perfLast = now;
+  if (dt > 300) return;
+  FX.ms += (dt - FX.ms) * 0.05; FX.age += dt;
+  if (FX.lock || FX.age < 5000) return;
+  if (FX.ms > 36) FX.slow += dt; else FX.slow = Math.max(0, FX.slow - dt * 2);
+  if (FX.slow > 3000) {
+    FX.slow = 0; FX.age = 2500;
+    if (FX.tier === 'high') FX.tier = 'mid'; else if (FX.tier === 'mid') FX.tier = 'low'; else if (MIRR.on) { MIRR.on = false; mirrorRelease(); } else return;
+    fxApplyTier(); setStatus();
+  }
+}
+
+/* ---- ASLI SHEESHA: mirror ke saamne ki asli cheezein (aur khud character) dikhti hain ---- */
+var MIRR = { list:[], on:true, active:null, rt:null, live:null, cam:new THREE.PerspectiveCamera(), tm:new THREE.Matrix4(), skip:0, range:9 };
+const _mV = new THREE.Vector3(), _mN = new THREE.Vector3(), _mC = new THREE.Vector3(), _mT = new THREE.Vector3(), _mL = new THREE.Vector3(), _mR = new THREE.Matrix4(), _mP = new THREE.Plane(), _mQ = new THREE.Vector4(), _mCl = new THREE.Vector4();
+MIRR.staticMat = new THREE.MeshStandardMaterial({ color:0xdde5e8, metalness:1.0, roughness:0.04, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 }); MIRR.staticMat.userData.envK = 1.5;
+MIRR.live = new THREE.ShaderMaterial({
+  uniforms:{ tMirror:{ value:null }, textureMatrix:{ value:MIRR.tm } }, toneMapped:false, fog:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2,
+  vertexShader:'uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vP; void main(){ vUv = textureMatrix * vec4(position, 1.0); vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader:'uniform sampler2D tMirror; varying vec4 vUv; varying vec3 vP; void main(){ vec3 c = texture2DProj(tMirror, vUv).rgb; c *= vec3(0.86, 0.9, 0.9); float e = length(vP.xy * vec2(2.2, 1.45)); c *= 1.0 - 0.22 * smoothstep(0.55, 1.0, e); gl_FragColor = linearToOutputTexel(vec4(c, 1.0)); }'
+});
+function extractGlass(parts){         // mirror ke model mein se sheeshe wali samtal hissa nikalta hai (sabse bada seedha-saamne waala tukda)
+  const buckets = {};
+  parts.forEach(p => {
+    const g = p.geo, pos = g.attributes.position, nor = g.attributes.normal, idx = g.index; if (!pos || !nor) return;
+    const n = idx ? idx.count / 3 : pos.count / 3;
+    for (let t = 0; t < n; t++) {
+      const a = idx ? idx.getX(t*3) : t*3, b = idx ? idx.getX(t*3 + 1) : t*3 + 1, c = idx ? idx.getX(t*3 + 2) : t*3 + 2;
+      const nz = (nor.getZ(a) + nor.getZ(b) + nor.getZ(c)) / 3; if (nz < 0.95) continue;
+      const za = pos.getZ(a), zb = pos.getZ(b), zc = pos.getZ(c); if (Math.abs(za - zb) > 1e-4 || Math.abs(za - zc) > 1e-4) continue;
+      const ux = pos.getX(b) - pos.getX(a), uy = pos.getY(b) - pos.getY(a), vx = pos.getX(c) - pos.getX(a), vy = pos.getY(c) - pos.getY(a), ar = Math.abs(ux*vy - uy*vx) * 0.5;
+      const key = Math.round(za / 0.0006); const B = buckets[key] || (buckets[key] = { area:0, z:za, tris:[] });
+      B.area += ar; B.tris.push([pos.getX(a), pos.getY(a), pos.getX(b), pos.getY(b), pos.getX(c), pos.getY(c)]);
+    }
+  });
+  let best = null; for (const k in buckets) if (!best || buckets[k].area > best.area) best = buckets[k];
+  if (!best || best.area < 0.05 || best.area > 4) return null;
+  const arr = new Float32Array(best.tris.length * 9), z = best.z + 0.0012;
+  best.tris.forEach((t, i) => { arr.set([t[0], t[1], z, t[2], t[3], z, t[4], t[5], z], i * 9); });
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3)); geo.computeBoundingBox(); geo.computeBoundingSphere();
+  return { geo, center:geo.boundingBox.getCenter(new THREE.Vector3()) };
+}
+function addMirrorPane(A, it, grp){
+  if (!A || !A.pane) return;
+  const m = new THREE.Mesh(A.pane.geo, MIRR.staticMat); m.position.set(it.x, it.y, it.z); m.rotation.y = it.rot; m.updateMatrixWorld(true);
+  m.castShadow = false; m.receiveShadow = false; m.renderOrder = 1; grp.add(m);
+  const c = A.pane.center.clone().applyMatrix4(m.matrixWorld), n = new THREE.Vector3(Math.sin(it.rot), 0, Math.cos(it.rot));
+  MIRR.list.push({ mesh:m, grp, c, n, rect:null });
+}
+function mirrorRelease(){ if (MIRR.active) { MIRR.active.mesh.material = MIRR.staticMat; MIRR.active = null; } }
+function mirrorFrame(){
+  if (!MIRR.on || !MIRR.list.length) { mirrorRelease(); return; }
+  const cp = camera.position; let best = null, bd = MIRR.range;
+  const inCam = insideRect(cp.x, cp.z); if (!inCam) { mirrorRelease(); return; }
+  camera.updateMatrixWorld();
+  const e0 = camera.projectionMatrix.elements[0], e5 = camera.projectionMatrix.elements[5];
+  for (const m of MIRR.list) {
+    if (!m.grp.visible) continue;
+    const d = cp.distanceTo(m.c); if (d >= bd) continue;
+    if (Math.abs(m.c.y - cp.y) > 3.2) continue;
+    _mV.subVectors(cp, m.c); if (_mV.dot(m.n) < 0.1) continue;
+    if (insideRect(m.c.x, m.c.z) !== inCam) continue;
+    _mC.copy(m.c).applyMatrix4(camera.matrixWorldInverse); if (_mC.z > -0.3) continue;
+    if (Math.abs(_mC.x) / -_mC.z > 1.35 / e0 + 0.4 || Math.abs(_mC.y) / -_mC.z > 1.35 / e5 + 0.4) continue;
+    best = m; bd = d;
+  }
+  if (!best) { mirrorRelease(); return; }
+  if (!MIRR.rt) { const sc = FX.tier === 'high' ? 0.7 : 0.5; MIRR.rt = new THREE.WebGLRenderTarget(Math.max(256, Math.min(1024, Math.round(innerWidth * sc))), Math.max(256, Math.min(1024, Math.round(innerHeight * sc))), { minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter, format:THREE.RGBAFormat, type:FX.type || THREE.UnsignedByteType, depthBuffer:true }); }
+  if (best !== MIRR.active) { mirrorRelease(); MIRR.active = best; best.mesh.material = MIRR.live; }
+  MIRR.live.uniforms.tMirror.value = MIRR.rt.texture;
+  if (FX.tier === 'low' && (MIRR.skip ^= 1)) return;          // low par har doosra frame
+  // virtual camera (sheeshe ke peeche se dekhta hua)
+  const vc = MIRR.cam; _mN.copy(best.n);
+  _mV.subVectors(best.c, cp); _mV.reflect(_mN).negate().add(best.c);
+  _mR.extractRotation(camera.matrixWorld); _mL.set(0, 0, -1).applyMatrix4(_mR).add(cp);
+  _mT.subVectors(best.c, _mL).reflect(_mN).negate().add(best.c);
+  vc.position.copy(_mV); vc.up.set(0, 1, 0).applyMatrix4(_mR).reflect(_mN); vc.lookAt(_mT);
+  vc.far = camera.far; vc.near = camera.near; vc.updateMatrixWorld(); vc.projectionMatrix.copy(camera.projectionMatrix);
+  best.mesh.updateMatrixWorld(true);
+  MIRR.tm.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+  MIRR.tm.multiply(vc.projectionMatrix).multiply(vc.matrixWorldInverse).multiply(best.mesh.matrixWorld);
+  _mP.setFromNormalAndCoplanarPoint(_mN, best.c).applyMatrix4(vc.matrixWorldInverse);
+  _mCl.set(_mP.normal.x, _mP.normal.y, _mP.normal.z, _mP.constant);
+  const pm = vc.projectionMatrix, el = pm.elements;
+  _mQ.x = (Math.sign(_mCl.x) + el[8]) / el[0]; _mQ.y = (Math.sign(_mCl.y) + el[9]) / el[5]; _mQ.z = -1.0; _mQ.w = (1.0 + el[10]) / el[14];
+  _mCl.multiplyScalar(2.0 / _mCl.dot(_mQ));
+  el[2] = _mCl.x; el[6] = _mCl.y; el[10] = _mCl.z + 1.0 - 0.003; el[14] = _mCl.w;
+  const prevT = renderer.getRenderTarget(), shAuto = renderer.shadowMap.autoUpdate, xr = renderer.xr.enabled;
+  best.mesh.visible = false; renderer.shadowMap.autoUpdate = false; renderer.xr.enabled = false;
+  renderer.setRenderTarget(MIRR.rt); renderer.clear(); renderer.render(scene, vc);
+  renderer.setRenderTarget(prevT); renderer.shadowMap.autoUpdate = shAuto; renderer.xr.enabled = xr; best.mesh.visible = true;
+}
+fxInit();
 
 /* ============ 11. GAME LOOP ============ */
 const R = 0.4;
@@ -2434,14 +2744,14 @@ function tick(){
   camera.lookAt(tx, ty, tz);
   skyRig.position.copy(camera.position);
   if (window.__avatar) window.__avatar.visible = camDistCur > 0.7;
-  try { renderer.render(scene, camera); }
+  try { renderFrame(); }
   catch (e) { scene.background = C(0x9fc4e8); hdriState = 'render error, band kiya'; setStatus(); }
 }
 function setStatus(){
   document.getElementById('status').textContent =
-    `joystick = chalo, baaki screen drag = camera | Furniture: ${glbCount}/${Object.keys(FURN).length} | Char: ${charState} | HDRI: ${hdriState} | build: ${window.__BUILD || '...'}${dbgInfo}`;
+    `joystick = chalo, baaki screen drag = camera | Furniture: ${glbCount}/${Object.keys(FURN).length} | Char: ${charState} | HDRI: ${hdriState} | Look: ${FX.ok ? FX.tier : 'off'} | build: ${window.__BUILD || '...'}${dbgInfo}`;
 }
-addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); fxResize(); if (MIRR.rt) { MIRR.rt.dispose(); MIRR.rt = null; if (MIRR.active) MIRR.live.uniforms.tMirror.value = null; } });
 if (Q.has('debug')) document.getElementById('hud').style.display = 'block';
 setStatus(); tick();
 </script>
