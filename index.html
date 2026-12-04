@@ -51,7 +51,7 @@
 </style>
 </head>
 <body>
-<div id="hud">Mini Town &mdash; <span id="status">loading...</span></div>
+<div id="hud" style="display:none">Mini Town &mdash; <span id="status">loading...</span></div>
 <div id="joy"><div id="knob"></div></div>
 <div id="acts"></div>
 <button id="jump" class="btn">Jump</button>
@@ -89,7 +89,7 @@ const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.25, 160
 const renderer = new THREE.WebGLRenderer({ antialias:true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia('(pointer:coarse)').matches ? 1.25 : 1.5));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; window.__shF = 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = HDRI.exposure;
@@ -617,8 +617,7 @@ function furnish(){
   const rug = put('rug_a#0', -4.25, -10.0, PI2, { y:FL + 0.005, shadow:false, s:1.0 });
   const sofa = put('sofa_01', -2.2, -10.0, -PI2, { solid:true, seat:true });
   const ctab = put('coffee_table', -4.3, -10.0, 0, { solid:true });
-  const arm = put('lounge_chair', -4.3, -8.55, Math.PI, { solid:true, seat:true });
-  const arm2 = put('lounge_chair', -4.3, -11.45, 0, { solid:true, seat:true });
+  const sofa2 = put('sofa_01', -4.3, -8.55, Math.PI, { solid:true, seat:true });
   const tvst = put('table_b', -6.4, -10.0, PI2, { solid:true });
   if (tvst && ASSET.tv) { const wrap = spawnDyn('tv', tvst.position.x, surf(tvst), tvst.position.z, PI2); }
   on(put('side_table', -2.2, -8.35, 0, { solid:true }), 'desk_lamp', 0, 0, 0); put('side_table', -2.2, -11.65, 0, { solid:true });
@@ -631,7 +630,7 @@ function furnish(){
   if (ASSET.wall_clock) spawnDyn('wall_clock', -2.95, 2.1, -12.32, 0);
   put('grandfather_clock', 0.55, -11.95, 0, { solid:true });
   put('mirror', -6.68, -8.4, PI2, { y:1.1 });
-  put('frame_s1', -6.7, -11.5, PI2, { y:1.5 }); put('frame_f', -6.7, -9.0, PI2, { y:1.55 });
+  put('frame_f', -6.7, -11.5, PI2, { y:1.5 }); put('frame_f', -6.7, -9.3, PI2, { y:1.55 });
   put('pothos', -6.3, -8.2, 0, { solid:true }); put('plants_a#1', 0.55, -8.2, 0, { solid:true });
   
   put('book_stack', -4.3, -10.0, 0.3, { y:0.4 });
@@ -648,7 +647,7 @@ function furnish(){
   if (tbl) { on(tbl, 'plants_a#2', 0, 0, 0, { s:0.6 }); }
   const sb = put('wood_table', 5.0, -8.6, -PI2, { solid:true }); if (sb) { on(sb, 'oil_lamp', 0, 0.2, 0); on(sb, 'books', 0, -0.4, 0.3); }
   put('hang_lamp', 3.2, -10.0, 0, { y:CH - (ASSET['hang_lamp'] ? ASSET['hang_lamp'].h : 0.6), shadow:false });
-  put('frame_s2', 5.2, -8.6, -PI2, { y:1.55 });
+  put('frame_f', 5.2, -8.6, -PI2, { y:1.55 });
   curt(2.5, -7.9, Math.PI, 1); curt(4.1, -7.9, Math.PI, -1);
   put('pothos', 5.0, -11.6, 0, { solid:true, s:0.9 });
   // ===================== KITCHEN (x 0.3..5.25, z -16.75..-12.46) =====================
@@ -662,7 +661,7 @@ function furnish(){
   on(kcab, 'plants_a#3', 0.5, 0, 0, { s:0.6 });
   // ===================== BATH (x -2.6..0.3, z -16.75..-12.46) =====================
   put('bathtub', -1.55, -16.25, 0, { solid:true });
-  put('sink_ped', -2.2, -14.4, PI2, { solid:true });
+  put('sink_ped', -2.25, -14.4, 0, { solid:true });
   put('toilet', -0.2, -13.4, -PI2, { solid:true });
   put('mirror', -2.52, -14.4, PI2, { y:1.15 });
   put('towel', -0.5, -13.9, 0.2, { y:FL }); 
@@ -674,7 +673,7 @@ function furnish(){
   on(nsa, 'desk_lamp', 0, 0, 0); on(nsb, 'oil_lamp', 0, 0, 0, { s:0.7 });
   put('wardrobe_dual', -6.45, -13.4, PI2, { solid:true });
   put('table_a', -3.3, -12.95, Math.PI, { solid:true, s:0.7 });
-  put('frame_s1', -4.9, -12.52, Math.PI, { y:1.6 });
+  put('frame_f', -5.75, -12.5, Math.PI, { y:1.6 });
   put('pothos', -6.3, -12.8, 0, { solid:true, s:0.8 });
   curt(-5.3, -16.6, 0, 1); curt(-3.9, -16.6, 0, -1);
 }
@@ -1122,7 +1121,7 @@ const nightSky = {};
 /* ---- time ka button (upar daayein) ---- */
 const timeBtn = document.createElement('button');
 timeBtn.className = 'btn';
-Object.assign(timeBtn.style, { position:'fixed', right:'14px', top:'calc(14px + env(safe-area-inset-top,0px))', display:'flex', flexDirection:'column', whiteSpace:'pre', fontSize:'10px', lineHeight:'1.2' });
+Object.assign(timeBtn.style, { position:'fixed', right:'14px', top:'calc(14px + env(safe-area-inset-top,0px))', display:'none', flexDirection:'column', whiteSpace:'pre', fontSize:'10px', lineHeight:'1.2' });
 document.body.appendChild(timeBtn);
 onTap(timeBtn, () => { timeStep = (timeStep + 1) % TIME_STEPS.length; hourForce = TIME_STEPS[timeStep]; _envT = 9; });
 let _timeTxt = '';
@@ -1700,15 +1699,15 @@ function updateUI(){ updateLiftUI();
   const free = !!anim && seat.state === 'none' && !jumping && !startRun && !actionLock;
   const ns = free ? nearestSeat() : null, nl = free ? nearestSeat(true) : null;
   const seatedSit = seat.state === 'seated' && seat.mode === 'sit', seatedAny = seat.state === 'seated';
-  setBtn(btnSit, (!!ns && anim.has('sit')) || seatedAny, seatedAny ? 'Utho' : 'Sit');
-  setBtn(btnLie, !!nl && anim.has('sleepSide') && !seatedAny, 'Let');
-  setBtn(btnClap, seatedSit && anim.has('sitClap'), 'Taali');
+  setBtn(btnSit, (!!ns && anim.has('sit')) || seatedAny, seatedAny ? 'Stand' : 'Sit');
+  setBtn(btnLie, !!nl && anim.has('sleepSide') && !seatedAny, 'Lie down');
+  setBtn(btnClap, seatedSit && anim.has('sitClap'), 'Clap');
   setBtn(btnYell, seatedSit && anim.has('sitYell'), 'Cheer');
   const extras = free && !ns;
-  setBtn(btnMore, extras || (free && moreOpen), moreOpen ? 'x' : 'Aur');
+  setBtn(btnMore, extras || (free && moreOpen), moreOpen ? 'x' : 'More');
   const showMore = free && moreOpen;
-  setBtn(btnFloor, showMore && !ns && anim.has('sitFloor'), 'Zameen');
-  setBtn(btnEx, showMore && anim.has('exStart') && anim.has('exEnd'), 'Kasrat');
+  setBtn(btnFloor, showMore && !ns && anim.has('sitFloor'), 'Sit floor');
+  setBtn(btnEx, showMore && anim.has('exStart') && anim.has('exEnd'), 'Exercise');
   setBtn(btnPunch, showMore && anim.has('punch'), 'Punch');
   setBtn(btnBlock, showMore && anim.has('block'), 'Block');
   const jd = anim && anim.has('jump') && seat.state === 'none' && !actionLock ? 'flex' : 'none'; if (jumpBtn.style.display !== jd) jumpBtn.style.display = jd;
@@ -2023,7 +2022,7 @@ function mirrorFrame(){
     best = m; bd = d;
   }
   if (!best) { mirrorRelease(); return; }
-  if (!MIRR.rt) { const sc = FX.tier === 'high' ? 0.7 : 0.5; MIRR.rt = new THREE.WebGLRenderTarget(Math.max(256, Math.min(1024, Math.round(innerWidth * sc))), Math.max(256, Math.min(1024, Math.round(innerHeight * sc))), { minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter, format:THREE.RGBAFormat, type:FX.type || THREE.UnsignedByteType, depthBuffer:true }); }
+  if (!MIRR.rt) { const sc = FX.tier === 'high' ? 0.7 : 0.5; MIRR.rt = new THREE.WebGLRenderTarget(Math.max(256, Math.min(1024, Math.round(innerWidth * sc))), Math.max(256, Math.min(1024, Math.round(innerHeight * sc))), { minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter, format:THREE.RGBAFormat, type:THREE.UnsignedByteType, depthBuffer:true }); }
   if (best !== MIRR.active) { mirrorRelease(); MIRR.active = best; best.mesh.material = MIRR.live; }
   MIRR.live.uniforms.tMirror.value = MIRR.rt.texture;
   if (FX.tier === 'low' && (MIRR.skip ^= 1)) return;          // low par har doosra frame
@@ -2099,7 +2098,7 @@ function rayBox(ox, oy, oz, dx, dy, dz, b, m) {
 let camDistCur = 99, camBaseY = 0;
 
 function tick(){
-  requestAnimationFrame(tick);
+  requestAnimationFrame(tick); renderer.shadowMap.needsUpdate = ((window.__shF++) & 1) === 0;
   const dt = Math.min(clock.getDelta(), 0.05);
   let ix = move.x, iz = move.z;
   const jm = Math.hypot(move.x, move.z);
