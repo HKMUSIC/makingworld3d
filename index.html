@@ -87,7 +87,7 @@ scene.background = C(0x9fc4e8);
 scene.fog = new THREE.Fog(C(0x9fc4e8), 90, 450);
 const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.25, 1600);
 const renderer = new THREE.WebGLRenderer({ antialias:true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia('(pointer:coarse)').matches ? 1.25 : 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputEncoding = THREE.sRGBEncoding;
@@ -117,7 +117,7 @@ else if (false && THREE.RGBELoader) {
 const hemi = new THREE.HemisphereLight(0xffffff, C(0x7a7a88), 0.3); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 0.8);
 sun.position.set(20, 30, 15); sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+sun.shadow.mapSize.set(matchMedia('(pointer:coarse)').matches ? 1024 : 2048, matchMedia('(pointer:coarse)').matches ? 1024 : 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
 Object.assign(sun.shadow.camera, { left:-18, right:18, top:18, bottom:-18, near:1, far:120 });
 scene.add(sun); scene.add(sun.target);
 const DN = { sky:null, hazeDay:new THREE.Color(0xd6e9f8), blobs:[], k:1, lampK:0 };
@@ -469,7 +469,7 @@ const HOBJ = [];
 function put(key, x, z, rot = 0, o = {}){
   const A = ASSET[key]; if (!A) { if (!put.warned[key]) { put.warned[key] = 1; console.warn('asset nahi:', key); } return null; }
   const g = new THREE.Group(), s = o.s || 1, sx = o.flip ? -s : s;
-  A.parts.forEach(p => { const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = o.shadow !== false && A.h * s > 0.07; m.receiveShadow = true; g.add(m); });
+  A.parts.forEach(p => { const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = o.shadow !== false && A.h * s > 0.3; m.receiveShadow = true; g.add(m); });
   g.scale.set(sx, s, s); g.position.set(x, (o.y !== undefined ? o.y : FL), z); g.rotation.y = rot; g.userData = { key, w:A.w * s, h:A.h * s, d:A.d * s };
   homeGrp.add(g);
   if (key === 'mirror' && A.pane) addMirrorPane(A, { x, y:g.position.y, z, rot }, homeGrp);
@@ -701,7 +701,7 @@ function buildRealTrees(){
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.34 * H / 7, 0.52 * H / 7, 0.5, 12), barkM); base.position.y = 0.25; g.add(base);
     const cy = H * 0.68;
     for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + Math.random(), L = R * (0.8 + Math.random() * 0.3), b = new THREE.Mesh(new THREE.CylinderGeometry(0.04 * H / 7, 0.09 * H / 7, L, 6), barkM); b.position.set(Math.cos(a) * L * 0.32, H * 0.55 + L * 0.28, Math.sin(a) * L * 0.32); b.rotation.set(Math.sin(a) * 1.0, 0, -Math.cos(a) * 1.0); b.castShadow = true; g.add(b); }
-    const N = 650, im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), leafM, N); im.castShadow = true; im.receiveShadow = true; im.customDepthMaterial = depthM;
+    const N = 300, im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), leafM, N); im.castShadow = true; im.receiveShadow = true; im.customDepthMaterial = depthM;
     const col = new THREE.Color();
     for (let i = 0; i < N; i++) {
       let px, py, pz; do { px = Math.random() * 2 - 1; py = Math.random() * 2 - 1; pz = Math.random() * 2 - 1; } while (px * px + py * py + pz * pz > 1);
@@ -776,6 +776,7 @@ HOMELOAD.then(() => {
 });
 
 let glbCount = 0;
+setInterval(() => { const px = player.position.x, pz = player.position.z; homeGrp.children.forEach(g => { const u = g.userData; if (!u || !u.h) return; const far = Math.hypot(g.position.x - px, g.position.z - pz); g.visible = u.h > 1.2 ? far < 45 : far < 20; }); }, 400);
 function updateFurnCull(){
   const px = player.position.x, pz = player.position.z;
   furnGroups.forEach(f => { f.g.visible = Math.hypot(px - f.x, pz - f.z) < f.r + 40; });
