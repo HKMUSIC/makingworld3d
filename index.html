@@ -409,7 +409,7 @@ const T_STRIPE = canvasTex(256, 256, (x, w, h) => { x.fillStyle = '#d9d2bd'; x.f
 const T_KTILE = canvasTex(256, 256, (x, w, h) => { for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i + j) % 2 ? '#d8cfbd' : '#8a5a42'; x.fillRect(i * 64, j * 64, 64, 64); x.strokeStyle = 'rgba(40,30,20,0.55)'; x.lineWidth = 2; x.strokeRect(i * 64, j * 64, 64, 64); } noisify(x, w, h, 9); });
 const T_MOSAIC = canvasTex(256, 256, (x, w, h) => { x.fillStyle = '#6e6f6c'; x.fillRect(0, 0, w, h); for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) { const g = 120 + Math.random() * 90; x.fillStyle = `rgb(${g},${g * 0.98},${g * 0.93})`; x.fillRect(i * 16 + 1, j * 16 + 1, 14, 14); } });
 const T_WTILE = canvasTex(256, 256, (x, w, h) => { x.fillStyle = '#e9eeee'; x.fillRect(0, 0, w, h); x.strokeStyle = 'rgba(120,130,130,0.5)'; x.lineWidth = 2; for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) x.strokeRect(i * 64, j * 128, 64, 128); noisify(x, w, h, 4); });
-const T_ROOF = canvasTex(256, 256, (x, w, h) => { x.fillStyle = '#8a4a34'; x.fillRect(0, 0, w, h); for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) { const ox = (r % 2) * 16, g = 0.82 + Math.random() * 0.3; x.fillStyle = `rgb(${138 * g},${72 * g},${52 * g})`; x.fillRect(c * 32 + ox - 16, r * 32, 30, 30); x.fillStyle = 'rgba(0,0,0,0.35)'; x.fillRect(c * 32 + ox - 16, r * 32 + 29, 30, 3); } noisify(x, w, h, 8); });
+const T_ROOF = canvasTex(256, 256, (x, w, h) => { x.fillStyle = '#4a4d52'; x.fillRect(0, 0, w, h); for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) { const ox = (r % 2) * 16, g = 0.82 + Math.random() * 0.3; x.fillStyle = `rgb(${86 * g},${90 * g},${96 * g})`; x.fillRect(c * 32 + ox - 16, r * 32, 30, 30); x.fillStyle = 'rgba(0,0,0,0.35)'; x.fillRect(c * 32 + ox - 16, r * 32 + 29, 30, 3); } noisify(x, w, h, 8); });
 const T_DOOR = canvasTex(128, 256, (x, w, h) => { x.fillStyle = '#efeadf'; x.fillRect(0, 0, w, h); x.strokeStyle = 'rgba(80,70,55,0.55)'; x.lineWidth = 3; [[14, 16, 100, 70], [14, 100, 100, 60], [14, 170, 100, 70]].forEach(r => x.strokeRect(...r)); noisify(x, w, h, 5); });
 const T_DOORW = canvasTex(128, 256, (x, w, h) => { x.fillStyle = '#4a3020'; x.fillRect(0, 0, w, h); for (let i = 0; i < 60; i++) { x.fillStyle = `rgba(${20 + Math.random() * 40},${12 + Math.random() * 20},8,0.25)`; x.fillRect(Math.random() * w, 0, 1 + Math.random() * 2, h); } x.strokeStyle = 'rgba(0,0,0,0.5)'; x.lineWidth = 3; x.strokeRect(14, 16, 100, 100); x.strokeRect(14, 130, 100, 110); });
 const texM = (t, r = 0.8, rep) => { const m = texStd(t, r); return m; };
@@ -426,13 +426,17 @@ const M_ = {
   bulb: new THREE.MeshBasicMaterial({ color:0xfff1d0 }),
 };
 M_.roof.side = THREE.DoubleSide;
-M_.ext = BRICK_MATS[1];
+M_.ext = hm('grey_plaster_02', { tint:0xe6dccb, rough:0.9 }); M_.ext.side = THREE.DoubleSide;
+M_.gwall = pbr2('concrete_wall_004', { tint:0xb9b6ae, rough:0.95 });
+const T_PAVER = canvasTex(256, 256, (x, w, h) => { x.fillStyle = '#7a3f2e'; x.fillRect(0, 0, w, h); for (let r = 0; r < 16; r++) for (let c = 0; c < 8; c++) { const g = 0.8 + Math.random() * 0.4; x.fillStyle = `rgb(${176 * g},${88 * g},${62 * g})`; const px = c * 32 + (r % 2) * 16 - 16, py = r * 16; x.fillRect(px + 1, py + 1, 30, 14); } noisify(x, w, h, 7); });
+const T_ASPH = canvasTex(256, 256, (x, w, h) => { x.fillStyle = '#4a4b4e'; x.fillRect(0, 0, w, h); noisify(x, w, h, 14); });
+M_.paver = texM(T_PAVER, 0.85); M_.asph = texM(T_ASPH, 0.95); M_.dark = plain(0x232a33, 0.15); M_.gdoor = plain(0x3f78a8, 0.5);
 const B = {};                         // MB per material
 ['ext', 'cream', 'teal', 'sage', 'yellow', 'bathw'].forEach(k => B[k] = mbm(2, M_[k]));
 B.plankL = mbm(1.4, M_.plankL); B.plankB = mbm(1.4, M_.plankB); B.plankD = mbm(1.4, M_.plankD); B.ktile = mbm(1.2, M_.ktile); B.mosaic = mbm(1.0, M_.mosaic);
 B.ceil = mbm(3, M_.ceil); B.trim = mbm(1, M_.trim, true, true); B.wain = mbm(1.0, M_.wain, false, true); B.wtile = mbm(1.0, M_.wtile); B.frame = mbm(1, M_.frame, false, false); B.glass = mbm(1, M_.glass, false, false);
 B.bulb = mbm(1, M_.bulb, false, false); B.stone = mbm(2.4, M_.stone, true, true); B.flag = mbm(3.4, M_.flag); B.soil = mbm(1.6, M_.soil); B.conc = mbm(2.2, M_.conc); B.stripe = mbm(1.0, M_.stripe);
-B.fext = mbm(2.0, BRICK_MATS[1], true, true);                 // compound deewar
+B.fext = mbm(2.0, M_.gwall, true, true); B.paver = mbm(2.0, M_.paver); B.asph = mbm(6.0, M_.asph); B.dark = mbm(1, M_.dark, false, false); B.gdoor = mbm(1, M_.gdoor, false, false);                 // compound deewar
 B.cap = mbm(1, M_.trim, true, true);
 
 // ============ ASSET LOADING ============
@@ -522,18 +526,18 @@ function buildHouse(){
   // --- bahar ki deewaren: bahar brick, andar kamre ke rang ka plaster (side: andar ki taraf)
   const sT = { brick:B.ext, lin:B.cream, side:1, frame:B.frame, glass:B.glass, trim:B.trim };
   // south (saamne): living + dining
-  wallRun('x', z1 - T / 2, x0, xl, T, H, [win(-4.6, 2.2), { c:-0.4, w:1.05, y0:0, y1:2.1, kind:'gap' }], wallS(B.cream, -1, { wain:B.wain, wainH:1.0 }));
-  wallRun('x', z1 - T / 2, xl, x1, T, H, [win(3.3, 1.8)], wallS(B.cream, -1, { wain:B.wain, wainH:1.0 }));
+  wallRun('x', z1 - T / 2, x0, xl, T, H, [win(-4.6, 2.2), { c:-0.4, w:1.05, y0:0, y1:2.1, kind:'gap' }], wallS(B.cream, -1, {}));
+  wallRun('x', z1 - T / 2, xl, x1, T, H, [win(3.3, 1.8)], wallS(B.cream, -1, {}));
   // north (peeche): bedroom, bath, kitchen
   wallRun('x', z0 + T / 2, x0, xa, T, H, [win(-4.6, 1.5)], wallS(B.sage, 1));
   wallRun('x', z0 + T / 2, xa, xb, T, H, [win(-1.15, 0.7, 1.5, 2.15)], wallS(B.bathw, 1, { wain:B.wtile, wainH:1.35 }));
   wallRun('x', z0 + T / 2, xb, x1, T, H, [win(3.0, 1.5, 1.1, 2.15)], wallS(B.yellow, 1));
   // west
   wallRun('z', x0 + T / 2, z0, pz, T, H, [win(-14.6, 1.4)], wallS(B.sage, 1));
-  wallRun('z', x0 + T / 2, pz, z1, T, H, [], wallS(B.cream, 1, { wain:B.wain, wainH:1.0 }));
+  wallRun('z', x0 + T / 2, pz, z1, T, H, [], wallS(B.cream, 1, {}));
   // east
   wallRun('z', x1 - T / 2, z0, pz, T, H, [win(-14.6, 1.2, 1.1, 2.15)], wallS(B.yellow, -1));
-  wallRun('z', x1 - T / 2, pz, z1, T, H, [win(-10.0, 1.5)], wallS(B.cream, -1, { wain:B.wain, wainH:1.0 }));
+  wallRun('z', x1 - T / 2, pz, z1, T, H, [win(-10.0, 1.5)], wallS(B.cream, -1, {}));
   // --- andar ki deewaren
   const part = (lin, wain) => ({ brick:lin, lin:null, side:'both', frame:B.frame, glass:B.glass, trim:B.trim, wain:wain || null, wainH:1.0 });
   wallRun('x', pz, ix0, xa, P, H, [gap(-4.6, 0.95)], part(B.cream));                 // bedroom | living
@@ -568,36 +572,36 @@ function buildHouse(){
   Object.assign(ROOMS, { living:rectXZ(ix0, pz, xl, iz1), dining:rectXZ(xl, pz, ix1, iz1), bed:rectXZ(ix0, iz0, xa, pz), bath:rectXZ(xa, iz0, xb, pz), kitchen:rectXZ(xb, iz0, ix1, pz) });
 }
 function buildRoof(x0, x1, z0, z1, H){
-  const ov = 0.5, xl = x0 - ov, xr = x1 + ov, zn = z0 - ov, zs = z1 + ov, zm = (z0 + z1) / 2, yE = H - 0.1, yR = H + 1.9;
+  const ov = 0.5, xl = x0 - ov, xr = x1 + ov, zn = z0 - ov, zs = z1 + ov, zm = (z0 + z1) / 2, yE = H - 0.1, yR = H + 1.0;
   const mk = (pts, uvs, mat, idx) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(idx || [0, 1, 2, 0, 2, 3]); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; homeGrp.add(m); return m; };
   const L = Math.hypot(zm - zn, yR - yE), ru = (xr - xl) / 2.0, rv = L / 2.0;
   mk([xl, yE, zn, xr, yE, zn, xr, yR, zm, xl, yR, zm], [0, 0, ru, 0, ru, rv, 0, rv], M_.roof);
   mk([xr, yE, zs, xl, yE, zs, xl, yR, zm, xr, yR, zm], [0, 0, ru, 0, ru, rv, 0, rv], M_.roof);
   // gable (teen-kona) deewaren, brick
-  const brick = BRICK_MATS[1]; brick.side = THREE.DoubleSide;
+  const brick = M_.ext;
   [x0 + 0.01, x1 - 0.01].forEach(x => mk([x, H, z0, x, H, z1, x, yR - 0.05, zm], [z0 / 2, H / 2, z1 / 2, H / 2, zm / 2, yR / 2], brick, [0, 1, 2]));
   // fascia
   B.trim.box(xl, yE - 0.05, zn - 0.02, xr, yE + 0.12, zn + 0.05); B.trim.box(xl, yE - 0.05, zs - 0.05, xr, yE + 0.12, zs + 0.02);
   // chimney
-  B.fext.box(2.8, H, -15.0, 3.4, H + 2.6, -14.4); B.stone.box(2.7, H + 2.6, -15.1, 3.5, H + 2.72, -14.3);
+  
 }
 
 // ============ COMPOUND (chaardiwari), ground, paths ============
 function buildGround(){
   const gt = getTex('models/ground/grass_ground_diff_1k.jpg', true), gn = getTex('models/ground/grass_ground_nor_gl_1k.jpg', false), ga = getTex('models/ground/grass_ground_arm_1k.jpg', false);
   [gt, gn, ga].forEach(t => t.repeat.set(160, 160));
-  const m = new THREE.MeshStandardMaterial({ map:gt, normalMap:gn, roughnessMap:ga, color:C(0xd5e0b0), roughness:1 });
+  const m = new THREE.MeshStandardMaterial({ map:gt, normalMap:gn, roughnessMap:ga, color:C(0x93d66a), roughness:1 });
   const g = new THREE.PlaneGeometry(480, 480); g.rotateX(-Math.PI / 2); const mesh = new THREE.Mesh(g, m); mesh.position.y = -0.04; mesh.receiveShadow = true; scene.add(mesh);
   // garden path (gate -> darwaza), driveway, patio
   B.flag.top(-1.0, 0.012, -6.0, 0.2, 19.8);
-  B.conc.top(6.8, 0.012, -8.2, 12.6, 19.8);
+  B.paver.top(6.8, 0.012, -10.0, 12.6, 19.8); B.asph.top(-70, -0.02, 20.0, 70, 34); B.stone.top(-70, 0.0, 34, 70, 36);
   B.stone.top(-7.2, 0.012, -7.2, -2.2, -4.3);
   // soil kyaariyan (flower beds) ghar ke saamne
   B.soil.top(-6.4, 0.014, -7.2, -2.4, -6.4); B.soil.top(1.5, 0.014, -7.2, 5.6, -6.4);
   // compound wall (ente), gate khula
   const T = 0.3, Hh = 1.7, X = 20, Z = 20, S = { brick:B.fext, frame:B.frame, glass:B.glass, trim:null };
   wallRun('x', -Z + T / 2, -X, X, T, Hh, [], S); wallRun('z', -X + T / 2, -Z + T, Z - T, T, Hh, [], S); wallRun('z', X - T / 2, -Z + T, Z - T, T, Hh, [], S);
-  wallRun('x', Z - T / 2, -X, X, T, Hh, [{ c:-0.4, w:2.6, y0:0, y1:Hh, kind:'gap' }], S);
+  wallRun('x', Z - T / 2, -X, X, T, Hh, [{ c:-0.4, w:2.6, y0:0, y1:Hh, kind:'gap' }, { c:9.7, w:6.0, y0:0, y1:Hh, kind:'gap' }], S);
   [[-X, -Z, X, -Z + T], [-X, Z - T, X, Z], [-X, -Z, -X + T, Z], [X - T, -Z, X, Z]].forEach(r => B.cap.box(r[0] - 0.05, Hh, r[1] - 0.05, r[2] + 0.05, Hh + 0.1, r[3] + 0.05));
   // gate ke khambe
   B.stone.box(-2.0, 0, Z - 0.5, -1.55, 2.0, Z); B.stone.box(1.2, 0, Z - 0.5, 1.65, 2.0, Z);
@@ -617,15 +621,19 @@ function furnish(){
   const arm2 = put('lounge_chair', -4.3, -11.45, 0, { solid:true, seat:true });
   const tvst = put('table_b', -6.4, -10.0, PI2, { solid:true });
   if (tvst && ASSET.tv) { const wrap = spawnDyn('tv', tvst.position.x, surf(tvst), tvst.position.z, PI2); }
-  put('side_table', -2.2, -8.35, 0, { solid:true }); put('side_table', -2.2, -11.65, 0, { solid:true });
+  on(put('side_table', -2.2, -8.35, 0, { solid:true }), 'desk_lamp', 0, 0, 0); put('side_table', -2.2, -11.65, 0, { solid:true });
   on(put('side_table', 0.1, -12.0, 0, { solid:true }), 'oil_lamp', 0, 0, 0);
-  put('bookshelf', -2.95, -12.15, 0, { solid:true });
+  const bsh = put('bookshelf', -2.95, -12.15, 0, { solid:true });
+  if (bsh) { const rc = new THREE.Raycaster(), ys = []; bsh.updateMatrixWorld(true);
+    [-0.35, 0, 0.35].forEach(dx => { rc.set(new THREE.Vector3(bsh.position.x + dx, bsh.position.y + bsh.userData.h + 1, bsh.position.z), new THREE.Vector3(0, -1, 0)); rc.intersectObject(bsh, true).forEach(h => { if (h.point.y > bsh.position.y + 0.15 && h.point.y < bsh.position.y + bsh.userData.h - 0.1 && !ys.some(v => Math.abs(v - h.point.y) < 0.12)) ys.push(h.point.y); }); });
+    ys.sort((a, b) => a - b); const kinds = ['books', 'book_stack', 'pothos', 'basket', 'books', 'book_stack', 'newspaper'];
+    ys.forEach((y, i) => { [-0.38, 0.05, 0.4].forEach((dx, j) => { if ((i + j) % 4 === 3) return; put(kinds[(i * 3 + j) % kinds.length], bsh.position.x + dx, bsh.position.z - 0.05, (i + j) * 0.5, { y:y + 0.005, s:(kinds[(i * 3 + j) % kinds.length] === 'pothos' ? 0.45 : 1) }); }); }); }
   if (ASSET.wall_clock) spawnDyn('wall_clock', -2.95, 2.1, -12.32, 0);
   put('grandfather_clock', 0.55, -11.95, 0, { solid:true });
   put('mirror', -6.68, -8.4, PI2, { y:1.1 });
   put('frame_s1', -6.7, -11.5, PI2, { y:1.5 }); put('frame_f', -6.7, -9.0, PI2, { y:1.55 });
   put('pothos', -6.3, -8.2, 0, { solid:true }); put('plants_a#1', 0.55, -8.2, 0, { solid:true });
-  put('desk_lamp', -2.2, -8.35, 0, { y:0.55 });
+  
   put('book_stack', -4.3, -10.0, 0.3, { y:0.4 });
   put('newspaper', -4.5, -10.1, 0.5, { y:0.4 });
   put('plants_a#0', -6.45, -12.05, 0, { solid:true });
@@ -636,57 +644,103 @@ function furnish(){
   curt(-5.95, -7.9, Math.PI, 1); curt(-3.25, -7.9, Math.PI, -1);
   // ===================== DINING =====================
   const tbl = put('round_table', 3.2, -10.0, 0, { solid:true });
-  [[3.2, -9.05, Math.PI], [3.2, -10.95, 0], [2.25, -10.0, -PI2], [4.15, -10.0, PI2]].forEach(([x, z, r]) => put('dining_chair', x, z, r, { solid:true, seat:true }));
+  [[3.2, -9.2, Math.PI], [3.2, -10.8, 0], [2.4, -10.0, PI2], [4.0, -10.0, -PI2]].forEach(([x, z, r]) => put('dining_chair', x, z, r, { solid:true, seat:true }));
   if (tbl) { on(tbl, 'plants_a#2', 0, 0, 0, { s:0.6 }); }
   const sb = put('wood_table', 5.0, -8.6, -PI2, { solid:true }); if (sb) { on(sb, 'oil_lamp', 0, 0.2, 0); on(sb, 'books', 0, -0.4, 0.3); }
   put('hang_lamp', 3.2, -10.0, 0, { y:CH - (ASSET['hang_lamp'] ? ASSET['hang_lamp'].h : 0.6), shadow:false });
-  put('frame_s2', 5.2, -9.7, -PI2, { y:1.5 });
+  put('frame_s2', 5.2, -8.6, -PI2, { y:1.55 });
   curt(2.5, -7.9, Math.PI, 1); curt(4.1, -7.9, Math.PI, -1);
   put('pothos', 5.0, -11.6, 0, { solid:true, s:0.9 });
   // ===================== KITCHEN (x 0.3..5.25, z -16.75..-12.46) =====================
   put('fridge', 0.95, -16.3, 0, { solid:true });
   put('stove', 2.0, -16.4, 0, { solid:true });
   put('kitchen_sink', 3.1, -16.35, 0, { solid:true });
-  put('kitchen_cab', 4.5, -15.8, Math.PI, { solid:true });
-  put('spice_cab', 1.35, -12.7, 0, { solid:true, s:0.9 });
-  put('wood_table', 2.4, -13.8, 0, { solid:true, s:0.8 }); put('stool', 1.5, -13.8, 0, { solid:true }); put('stool', 3.3, -13.9, 0.6, { solid:true });
-  put('basket', 4.9, -13.2, 0, { solid:true }); put('bucket', 0.6, -12.9, 0, { solid:true }); put('cheese_box', 2.4, -13.8, 0.4, { y:0.8 });
-  put('hand_soap', 3.1, -16.5, 0, { y:0.95 });
-  put('plants_a#3', 4.9, -16.5, 0, { y:0.92, s:0.6 });
+  const kcab = put('kitchen_cab', 4.3, -15.95, 0, { solid:true });
+  put('spice_cab', 1.0, -12.75, Math.PI, { solid:true, s:0.9 });
+  const ktab = put('wood_table', 2.4, -13.8, 0, { solid:true, s:0.8 }); put('stool', 1.5, -13.8, PI2, { solid:true }); put('stool', 3.3, -13.9, -PI2, { solid:true });
+  put('basket', 4.9, -13.2, 0, { solid:true }); put('bucket', 0.6, -12.9, 0, { solid:true }); on(ktab, 'cheese_box', -0.3, 0, 0.4); on(ktab, 'hand_soap', 0.3, 0.05, 0, { s:0.8 });
+  on(kcab, 'plants_a#3', 0.5, 0, 0, { s:0.6 });
   // ===================== BATH (x -2.6..0.3, z -16.75..-12.46) =====================
   put('bathtub', -1.55, -16.25, 0, { solid:true });
   put('sink_ped', -2.2, -14.4, PI2, { solid:true });
   put('toilet', -0.2, -13.4, -PI2, { solid:true });
   put('mirror', -2.52, -14.4, PI2, { y:1.15 });
-  put('towel', -0.4, -16.3, 0.2, { y:0.1 }); put('duck', -0.9, -15.95, 0.7, { y:0.55 }); put('soap', -2.1, -14.4, 0, { y:0.85 });
+  put('towel', -0.5, -13.9, 0.2, { y:FL }); 
   put('plants_a#4', 0.0, -15.2, 0, { solid:true, s:0.7 });
   // ===================== BEDROOM (x -6.75..-2.6, z -16.75..-12.46) =====================
   put('rug_a#1', -4.5, -14.3, 0, { y:FL + 0.005, shadow:false, s:0.9 });
   const bed = put('bed', -4.55, -15.55, 0, { solid:true, seat:'bed', ch:0.5 });
-  put('nightstand_a', -6.2, -16.4, 0, { solid:true }); put('nightstand_b', -2.9, -16.4, 0, { solid:true });
-  put('desk_lamp', -6.2, -16.4, 0, { y:0.62 }); put('oil_lamp', -2.9, -16.4, 0, { y:0.6, s:0.7 });
+  const nsa = put('nightstand_a', -6.2, -16.4, 0, { solid:true }), nsb = put('nightstand_b', -2.9, -16.4, 0, { solid:true });
+  on(nsa, 'desk_lamp', 0, 0, 0); on(nsb, 'oil_lamp', 0, 0, 0, { s:0.7 });
   put('wardrobe_dual', -6.45, -13.4, PI2, { solid:true });
   put('table_a', -3.3, -12.95, Math.PI, { solid:true, s:0.7 });
-  put('frame_s1', -4.55, -16.7, 0, { y:1.7 });
+  put('frame_s1', -4.9, -12.52, Math.PI, { y:1.6 });
   put('pothos', -6.3, -12.8, 0, { solid:true, s:0.8 });
   curt(-5.3, -16.6, 0, 1); curt(-3.9, -16.6, 0, -1);
 }
 
 function buildGarden(){
   const T = HW.trees, add = (x, z, k, sp) => T.push({ x, z, k, force:true, sp });
-  // ped: kinare par
-  [[-17, -17, 2.2, 's'], [-15, -3, 2.6, 'q'], [-17, 9, 2.4, 's'], [-14, 16, 2.0, 'q'], [15, -17, 2.4, 's'], [17, -3, 2.0, 'q'], [16, 13, 2.6, 's'], [-9, 17, 1.8, 'q'], [8, 17.5, 1.9, 's'], [17.5, 4, 1.6, 'q']].forEach(a => add(...a));
-  [[-12, 2, 2.0], [14, 8, 1.8], [-18, -10, 2.4], [18, -9, 2.2], [-6, 12, 1.5]].forEach(a => T.push({ x:a[0], z:a[1], k:a[2], force:false }));
-  // bahar ke ped (chaardiwari ke paar, door ka najara)
-  for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2 + rr(-0.1, 0.1), r = rr(27, 40); T.push({ x:Math.cos(a) * r, z:Math.sin(a) * r, k:rr(2.0, 3.0), force:false }); }
-  HW.boulders.push(...[[-18.4, 14, 1.0], [18.6, 15, 0.8], [-18, -14, 0.9]].map(a => ({ x:a[0], z:a[1], s:a[2], yaw:rr(0, 6) })));
+  
   // ghaas: lawn mein
-  for (let i = 0; i < 900 * OUTSIDE.density; i++) { const x = rr(-19.3, 19.3), z = rr(-19.3, 19.3); if (x > -1.4 && x < 0.6 && z > -7) continue; if (x > 6.5 && x < 13 && z > -9) continue; if (x > -7.4 && x < 5.8 && z < -7) continue; if (x > -15.8 && x < -11.8 && z > -14 && z < -9.5) continue; grassSpots.push([x, z]); }
-  // jhaadiyan: boundary aur ghar ke saamne
-  for (let i = 0; i < 40; i++) { const x = -19 + i, z = i % 2 ? 19.1 : 19.3; if (Math.abs(x + 0.4) < 2.2) continue; shrubs.push({ x, z:z - 0.6, s:rr(0.7, 1.1), v:i }); }
-  for (let i = 0; i < 18; i++) { shrubs.push({ x:-19.2, z:-18 + i * 2, s:rr(0.7, 1.1), v:i }); shrubs.push({ x:19.2, z:-18 + i * 2, s:rr(0.7, 1.1), v:i + 1 }); }
-  [[-5.5, -6.6], [-4.5, -6.6], [-3.3, -6.6], [2.0, -6.6], [3.3, -6.6], [4.6, -6.6]].forEach(a => shrubs.push({ x:a[0], z:a[1], s:0.55, v:2 }));
+  for (let i = 0; i < 0; i++) { const x = rr(-19.3, 19.3), z = rr(-19.3, 19.3); if (x > -1.4 && x < 0.6 && z > -7) continue; if (x > 6.5 && x < 13 && z > -9) continue; if (x > -7.4 && x < 5.8 && z < -7) continue; if (x > -15.8 && x < -11.8 && z > -14 && z < -9.5) continue; grassSpots.push([x, z]); }
 }
+function buildRealTrees(){
+  const cv = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
+  const leafTex = cv(256, 256, (x, w, h) => { x.clearRect(0, 0, w, h); for (let i = 0; i < 16; i++) { const px = 40 + Math.random() * 176, py = 40 + Math.random() * 176, a = Math.random() * 6.283, L = 34 + Math.random() * 20, W = 12 + Math.random() * 6, g = 0.75 + Math.random() * 0.5;
+    x.save(); x.translate(px, py); x.rotate(a); x.beginPath(); x.moveTo(0, -L); x.quadraticCurveTo(W * 1.5, -L * 0.2, 0, L); x.quadraticCurveTo(-W * 1.5, -L * 0.2, 0, -L); x.fillStyle = `rgb(${50 * g},${108 * g},${34 * g})`; x.fill(); x.strokeStyle = `rgba(190,220,120,0.55)`; x.lineWidth = 1.5; x.beginPath(); x.moveTo(0, -L); x.lineTo(0, L); x.stroke(); x.restore(); } });
+  const barkTex = cv(128, 256, (x, w, h) => { x.fillStyle = '#4b3a2c'; x.fillRect(0, 0, w, h); for (let i = 0; i < 400; i++) { const v = 20 + Math.random() * 70; x.fillStyle = `rgba(${v},${v * 0.8},${v * 0.6},0.5)`; x.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 8 + Math.random() * 40); } });
+  barkTex.repeat.set(2, 3);
+  const barkM = new THREE.MeshStandardMaterial({ map:barkTex, roughness:1, color:0xcfc4b8 });
+  const leafM = new THREE.MeshStandardMaterial({ map:leafTex, alphaTest:0.5, side:THREE.DoubleSide, roughness:0.85, metalness:0 });
+  const depthM = new THREE.MeshDepthMaterial({ depthPacking:THREE.RGBADepthPacking, map:leafTex, alphaTest:0.5 });
+  const q = new THREE.Quaternion(), e = new THREE.Euler(), m4 = new THREE.Matrix4(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  const tree = (x, z, H, R, hue) => {
+    const g = new THREE.Group(); g.position.set(x, 0, z);
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * H / 7, 0.34 * H / 7, H * 0.62, 12, 4), barkM); tr.position.y = H * 0.31; tr.castShadow = tr.receiveShadow = true; g.add(tr);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.34 * H / 7, 0.52 * H / 7, 0.5, 12), barkM); base.position.y = 0.25; g.add(base);
+    const cy = H * 0.68;
+    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + Math.random(), L = R * (0.8 + Math.random() * 0.3), b = new THREE.Mesh(new THREE.CylinderGeometry(0.04 * H / 7, 0.09 * H / 7, L, 6), barkM); b.position.set(Math.cos(a) * L * 0.32, H * 0.55 + L * 0.28, Math.sin(a) * L * 0.32); b.rotation.set(Math.sin(a) * 1.0, 0, -Math.cos(a) * 1.0); b.castShadow = true; g.add(b); }
+    const N = 650, im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), leafM, N); im.castShadow = true; im.receiveShadow = true; im.customDepthMaterial = depthM;
+    const col = new THREE.Color();
+    for (let i = 0; i < N; i++) {
+      let px, py, pz; do { px = Math.random() * 2 - 1; py = Math.random() * 2 - 1; pz = Math.random() * 2 - 1; } while (px * px + py * py + pz * pz > 1);
+      const d = Math.hypot(px, py, pz); const k = 0.55 + 0.45 * d; px *= R * k / Math.max(d, 0.2) * d; py *= R * 0.78; pz *= R * k / Math.max(d, 0.2) * d;
+      e.set(Math.random() * 6.283, Math.random() * 6.283, Math.random() * 6.283); q.setFromEuler(e); const s1 = 1.3 + Math.random() * 0.9; sc.set(s1, s1, s1);
+      m4.compose(new THREE.Vector3(px, cy + py, pz), q, sc); im.setMatrixAt(i, m4);
+      const h = hue + Math.random() * 0.04, l = 0.34 + Math.random() * 0.22 + (py > 0 ? 0.05 : 0); col.setHSL(h, 0.45, l); im.setColorAt(i, col);
+    }
+    im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; g.add(im);
+    scene.add(g); colliders.push({ minx:x - 0.35, maxx:x + 0.35, minz:z - 0.35, maxz:z + 0.35, y0:0, y1:4 });
+  };
+  [[-15.5, -3, 8.5, 3.6, 0.27], [-15, 11, 7.2, 3.1, 0.24], [16.2, -3.5, 8.0, 3.4, 0.28], [16.5, 12.5, 7.4, 3.2, 0.25], [-6, 16, 6.2, 2.8, 0.26], [-17, -16, 7.0, 3.0, 0.27]].forEach(a => tree(...a));
+  // neighbour ghar ke aage bhi 2 ped (sadak ke us paar)
+  [[-20, 33.5, 6.5, 3.0, 0.27], [18, 33.5, 6.8, 3.1, 0.25]].forEach(a => tree(...a));
+}
+function buildNeighbourhood(){
+  // saamne sadak ke us paar + aaju-baaju ke ghar (simple modern 3D blocks)
+  const blk = (x0, z0, x1, z1, h, flat) => { B.ext.box(x0, 0, z0, x1, h, z1); B.trim.box(x0 - 0.1, h, z0 - 0.1, x1 + 0.1, h + 0.25, z1 + 0.1);
+    const cx = (x0 + x1) / 2; for (let i = 0; i < 3; i++) { const wx = x0 + (x1 - x0) * (i + 0.5) / 3; B.dark.box(wx - 0.8, 1.0, z0 - 0.04, wx + 0.8, 2.2, z0 + 0.01); B.dark.box(wx - 0.8, h - 2.1 > 3 ? 4.0 : 1.0, z1 - 0.01, wx + 0.8, 2.2, z1 + 0.04); }
+    colliders.push({ minx:x0, maxx:x1, minz:z0, maxz:z1, y0:0, y1:h }); };
+  [[-46, 38, -32, 52, 6.5], [-28, 38, -14, 50, 4.6], [-10, 38, 6, 52, 7.4], [10, 38, 24, 50, 4.8], [28, 38, 44, 52, 6.8]].forEach(a => blk(...a));
+  [[-48, -26, -34, -8, 4.8], [-48, 2, -34, 18, 6.2], [34, -26, 48, -8, 5.4], [34, 4, 48, 20, 4.6]].forEach(a => blk(...a));
+  [[-46, -46, -30, -30, 7], [-14, -48, 4, -34, 5.2], [20, -46, 38, -32, 6.4]].forEach(a => blk(...a));
+}
+buildNeighbourhood();
+function buildGarage(){
+  const T = 0.25, x0 = 6.6, x1 = 12.8, z0 = -17.6, z1 = -10.0, H = 2.8;
+  const win = (c, w) => ({ c, w, y0:1.2, y1:2.2, kind:'win' });
+  wallRun('x', z1 - T / 2, x0, x1, T, H, [{ c:9.7, w:3.3, y0:0, y1:2.35, kind:'gap' }], wallS(B.cream, -1));
+  wallRun('x', z0 + T / 2, x0, x1, T, H, [], wallS(B.cream, 1));
+  wallRun('z', x0 + T / 2, z0, z1, T, H, [], wallS(B.cream, 1));
+  wallRun('z', x1 - T / 2, z0, z1, T, H, [win(-13.8, 1.4)], wallS(B.cream, -1));
+  B.conc.top(x0, FL, z0, x1, z1); B.ceil.under(x0 + T, H - 0.02, z0 + T, x1 - T, z1 - T);
+  B.trim.box(x0 - 0.1, H, z0 - 0.1, x1 + 0.1, H + 0.3, z1 + 0.1); B.ext.box(x0 - 0.1, H + 0.3, z0 - 0.1, x1 + 0.1, H + 0.5, z1 + 0.1);
+  B.bulb.box(9.6, H - 0.1, -14.0, 9.8, H - 0.02, -13.8); interiorLights.push({ x:9.7, y:H - 0.5, z:-13.9 });
+  buildRects.push({ minx:x0, maxx:x1, minz:z0, maxz:z1, ceil:H });
+  B.gdoor.box(8.05, FL, -10.1, 11.35, 2.3, -9.98); for (let i = 1; i < 8; i++) B.dark.box(8.05, i * 0.285, -9.98, 11.35, i * 0.285 + 0.025, -9.95); B.trim.box(8.0, 2.3, -10.12, 11.4, 2.38, -9.95); colliders.push({ minx:8.0, maxx:11.4, minz:-10.15, maxz:-9.9, y0:0, y1:2.4 });
+}
+buildGarage();
 function garden2(){
   const R = rot => rot;
   const PI2 = Math.PI / 2;
@@ -694,23 +748,24 @@ function garden2(){
   const shed = put('shed', -13.8, -12.0, PI2, { solid:true });
   put('ladder', -12.6, -13.8, 0.3, { y:FL, solid:false }); put('tool_chest', -12.2, -10.5, PI2, {}); put('shelf_a', -15.2, -9.8, PI2, { solid:true });
   put('wheelbarrow', -10.8, -9.2, 0.5, { solid:true }); put('compost', -15.6, -14.8, 0.3, {}); put('trash_can', -12.0, -15.2, 0, { solid:true }); put('can_metal', -12.0, -9.2, 0.4, {});
-  put('tyre', -16.5, -7.8, 0, {}); put('football', -9.5, -7.5, 0, {}); put('gnome', -6.0, -6.2, 0.4, {}); put('hose', -7.0, -7.55, PI2 * 0, { y:0.8 });
+  put('tyre', -16.5, -7.8, 0, {}); put('football', -9.5, -7.5, 0, {}); put('gnome', -6.0, -6.2, 0.4, {});
   // baithak (garden seating)
   put('bench_b', -9.5, 5.0, PI2, { solid:true, seat:'bench', top:0.45 }); put('bench_a', -9.5, 9.5, 0, { solid:true });
   put('firepit', -12.5, 6.5, 0, { solid:true });
   // planter boxes + pots
   put('planter_a', -4.9, -6.2, 0, { solid:true }); put('planter_b', 3.0, -6.2, 0, { solid:true });
   [[-1.8, -6.4], [1.2, -6.4], [-7.0, -6.3], [5.2, -6.5]].forEach((a, i) => put(i % 2 ? 'terracotta' : 'pot_clay', a[0], a[1], 0, { solid:true }));
-  put('plants_a#5', -1.8, -6.4, 0, { y:0.35, s:0.6 }); put('plants_a#6', 1.2, -6.4, 0, { y:0.35, s:0.6 });
+  
   // gaadiyan
-  const pc = put('pontiac', 9.4, -2.0, 0, { solid:true, ch:1.4 }); const cc = put('covered_car', 11.6, 9.0, Math.PI * 0.99, { solid:true, ch:1.4 });
-  put('tool_chest', 6.9, -7.4, 0, {}); put('utility_box', 12.2, -9.0, Math.PI, { solid:true }); put('trash_can', 6.5, -8.0, 0, { solid:true });
-  put('sprinkler', -3.0, 8.0, 0, {}); put('seed_tray', -13.0, -10.3, 0, { y:0.4 }); put('weed', 10, 17, 0, {});
+  
+  const pc = put('pontiac', 9.4, -4.0, 0, { solid:true, ch:1.4 }); const cc = put('covered_car', 11.6, 9.0, Math.PI * 0.99, { solid:true, ch:1.4 });
+  put('utility_box', 12.2, -9.2, Math.PI, { solid:true }); put('trash_can', 6.4, -8.8, 0, { solid:true }); put('tool_chest', 7.4, -16.8, PI2, {}); put('shelf_steel', 12.2, -14.0, -PI2, { solid:true });
+  put('sprinkler', -3.0, 8.0, 0, {}); put('seed_tray', -13.0, -9.6, 0, { y:FL }); put('weed', 10, 17, 0, {});
   put('table_a', -11.0, 7.0, 0, { solid:true }); put('stool', -11.8, 7.8, 0.4, { solid:true, seat:'monobloc', top:0.45 }); put('stool', -10.2, 7.8, 1.0, { solid:true });
 }
 
 // ============ ORCHESTRATION ============
-buildGround(); buildHouse(); buildGarden();
+buildGround(); buildHouse(); buildGarden(); buildRealTrees();
 HW.mbs.forEach(b => b.mesh(b._mat, b._c, b._r));
 { const ds = (M_.frame); }
 const HOMELOAD = Promise.all([...Object.keys(FURN).map(loadAsset), ...PACKS.map(loadPack), loadBed()]);
@@ -788,7 +843,7 @@ function makeInstances(geo, mat, items) {
 }
 // hawa se patte hilein (vertex shader mein halka sa jhoola)
 // tr = kuchalne (trample) ki taakat: player paas aaye to ghaas/jhaadi us se door jhukti aur dab jati hai (0 = band, ped ke liye)
-function addWind(mat, amp, hMax, tr = 0) {
+function addWind(mat, amp, hMax, tr = 0) { return;
   mat.onBeforeCompile = sh => {
     sh.uniforms.uTime = windU; sh.uniforms.uAmp = { value: amp * OUTSIDE.wind }; sh.uniforms.uH = { value: hMax };
     sh.uniforms.uPl = playerU; sh.uniforms.uTr = { value: tr };
@@ -1033,7 +1088,7 @@ function nowHour(){ if (hourForce !== null) return hourForce; const d = new Date
 
 const smoothS = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t*t*(3 - 2*t); };
 const _dnWhite = new THREE.Color(1, 1, 1), _dnC = new THREE.Color(), _dnD = new THREE.Vector3();
-const DN_SKY_NIGHT = new THREE.Color(0.014, 0.026, 0.07), DN_SKY_WARM = new THREE.Color(1.0, 0.62, 0.42);
+const DN_SKY_NIGHT = new THREE.Color(0.02, 0.04, 0.11), DN_SKY_WARM = new THREE.Color(1.0, 0.62, 0.42);
 const DN_FOG_NIGHT = new THREE.Color(0.05, 0.075, 0.15),   DN_FOG_WARM = new THREE.Color(0.85, 0.55, 0.42);
 const DN_HEMI_DAY = C(0x7a7a88), DN_HEMI_NIGHT = new THREE.Color(0.05, 0.05, 0.09);
 const DN_SUN_LOW = new THREE.Color(1.0, 0.62, 0.38), DN_SUN_HIGH = new THREE.Color(1.0, 0.97, 0.92), DN_MOON = new THREE.Color(0.5, 0.6, 1.0);
@@ -1042,13 +1097,14 @@ let _envT = 9, _envK = -1;
 /* ---- taare + chaand ---- */
 const nightSky = {};
 {
-  const N = 700, pos = new Float32Array(N*3), col = new Float32Array(N*3);
+  const N = 2200, pos = new Float32Array(N*3), col = new Float32Array(N*3);
   for (let i = 0; i < N; i++) {
-    const a = Math.random() * Math.PI * 2, y = 0.04 + Math.random() * 0.96, rxz = Math.sqrt(1 - y*y), b = 0.45 + Math.random() * 0.55;
+    const a = Math.random() * Math.PI * 2, y = 0.04 + Math.random() * 0.96, rxz = Math.sqrt(1 - y*y), b = Math.pow(Math.random(), 2.5) * 0.9 + 0.12;
     pos.set([Math.cos(a)*rxz*140, y*140, Math.sin(a)*rxz*140], i*3); col.set([b, b, b * (0.9 + Math.random()*0.1)], i*3);
   }
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const stars = new THREE.Points(sg, new THREE.PointsMaterial({ size:2.2, sizeAttenuation:false, vertexColors:true, transparent:true, opacity:0, depthWrite:false, fog:false, toneMapped:false }));
+  const dc = document.createElement('canvas'); dc.width = dc.height = 32; { const dx = dc.getContext('2d'), gg = dx.createRadialGradient(16, 16, 0, 16, 16, 16); gg.addColorStop(0, 'rgba(255,255,255,1)'); gg.addColorStop(0.4, 'rgba(255,255,255,0.7)'); gg.addColorStop(1, 'rgba(255,255,255,0)'); dx.fillStyle = gg; dx.fillRect(0, 0, 32, 32); }
+  const stars = new THREE.Points(sg, new THREE.PointsMaterial({ size:2.6, map:new THREE.CanvasTexture(dc), sizeAttenuation:false, vertexColors:true, transparent:true, opacity:0, depthWrite:false, fog:false, toneMapped:false }));
   stars.frustumCulled = false; stars.renderOrder = -0.5; stars.visible = false; skyRig.add(stars); nightSky.stars = stars;
 
   const mc = document.createElement('canvas'); mc.width = mc.height = 128; const mx = mc.getContext('2d');
@@ -1303,7 +1359,7 @@ function hipsWorldY(clip){    // is pose mein kamar (hips) zameen se kitni oonch
 
 let jumping = false, grounded = true, vy = 0, jumpT = 0, jumpLaunched = true, landT = 0;
 const JUMP_SPEED = 1.5;      // jump animation ki speed (1 = original). Zyada = tez jump
-const JUMP_H0 = 0.55;        // khade-khade jump ki oonchai (meter); daudte hue thodi zyada
+const JUMP_H0 = 0.95;        // khade-khade jump ki oonchai (meter); daudte hue thodi zyada
 const JUMP_TAKEOFF = 0.65 / JUMP_SPEED, JUMP_AIR = 0.7 / JUMP_SPEED;   // animation mein zameen chhodne ka time / hawa mein time
 let jumpG = 8 * JUMP_H0 / (JUMP_AIR * JUMP_AIR), jumpVY = 4 * JUMP_H0 / JUMP_AIR;
 function doJump(){
@@ -1711,7 +1767,7 @@ function updateLiftUI(){
    URL: ?fx=high | mid | low   (jo likhoge wahi rahega). Bina likhe: phone par mid, PC par high, aur agar game dheema chale to apne aap ek step neeche.
    Look ko badalne ke liye URL mein: ?sun=1.7 &env=1 &exp=0.95 &bloom=0.42 &ao=0.85 &grain=0.035 &vig=0.3 &sat=1.06 &con=0.22 &rays=0.35 */
 const _pf = (k, d) => { const v = parseFloat(Q.get(k)); return isNaN(v) ? d : v; };
-var MOVIE = { sun:_pf('sun', 1.7), moon:_pf('moon', 0.38), hemi:_pf('hemi', 0.10), env:_pf('env', 1.0), exposure:_pf('exp', 0.95),
+var MOVIE = { sun:_pf('sun', 2.4), moon:_pf('moon', 0.55), hemi:_pf('hemi', 0.08), env:_pf('env', 0.62), exposure:_pf('exp', 0.95),
   bloom:_pf('bloom', 0.32), ao:_pf('ao', 0.85), grain:_pf('grain', 0.035), vig:_pf('vig', 0.30), sat:_pf('sat', 1.06), contrast:_pf('con', 0.22), rays:_pf('rays', 0.35) };
 var FX = { tier:'low', lock:false, ok:false, active:false, ao:false, W:0, H:0, warm:0, ms:16, slow:0, age:0, sunUV:new THREE.Vector2(0.5, 0.5), sunK:0 };
 {
@@ -1998,11 +2054,13 @@ const R = 0.4;
 const clock = new THREE.Clock();
 const groundH = () => 0;
 function movePlayer(dx, dz){ player.position.x += dx; player.position.z += dz; }
+function supportY(p){ let s = floorY; for (const c of colliders) { if (c.off || c.y0 === undefined || c.y0 > 0.3 || c.y1 > 1.25) continue; if (p.x < c.minx - 0.1 || p.x > c.maxx + 0.1 || p.z < c.minz - 0.1 || p.z > c.maxz + 0.1) continue; if (p.y >= c.y1 - 0.12 && c.y1 > s) s = c.y1; } return s; }
 function updateVertical(dt){
   const p = player.position, hh = floorY;
   if (jumping && !jumpLaunched) { jumpT += dt; if (jumpT >= JUMP_TAKEOFF) { jumpLaunched = true; if (grounded) { vy = jumpVY; grounded = false; } } }
-  if (grounded) { p.y += (hh - p.y) * Math.min(1, dt * 22); }
-  if (!grounded) { vy -= jumpG * dt; p.y += vy * dt; if (p.y <= hh) { p.y = hh; vy = 0; grounded = true; } }
+  const sup = supportY(p); 
+  if (grounded) { p.y += (sup - p.y) * Math.min(1, dt * 22); if (p.y > sup + 0.05) { grounded = false; vy = 0; } }
+  if (!grounded) { vy -= jumpG * dt; p.y += vy * dt; if (p.y <= sup) { p.y = sup; vy = 0; grounded = true; } }
 }
 function speedFromMag(m){      // joystick kitna aage = kitni raftaar (m/s): halka = chalna, zyada = jog, run, sprint
   const T = [[0.08,0.6],[0.45,1.45],[0.62,2.7],[0.78,3.6],[0.95,5.4]];
@@ -2066,7 +2124,7 @@ function tick(){
         if (len > 1) { ix /= len; iz /= len; }
         const sin = Math.sin(yaw), cos = Math.cos(yaw);
         const wx = ix*cos + iz*sin, wz = -ix*sin + iz*cos, wl = Math.hypot(wx, wz) || 1;
-        tgt = speedFromMag(mag); if (inRect) tgt = Math.min(tgt, 2.7);             // imaarat ke andar sprint nahi
+        tgt = speedFromMag(mag); if (inRect) tgt = Math.min(tgt, 2.7); if (jumping && !grounded) tgt = Math.max(tgt, 2.8);             // imaarat ke andar sprint nahi
         tgt *= vegSlow(p0x, p0z);
         moveDX = wx / wl; moveDZ = wz / wl;
         const target = Math.atan2(wx, wz);
